@@ -1,0 +1,844 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>領土爭霸戰 | 多人連線佔領遊戲</title>
+  <!-- PeerJS CDN (免後端 WebRTC P2P 連線，適合 GitHub Pages) -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --p0: #38bdf8; /* 玩家 1 - 藍 */
+      --p1: #f43f5e; /* 玩家 2 - 紅 */
+      --p2: #4ade80; /* 玩家 3 - 綠 */
+      --p3: #facc15; /* 玩家 4 - 黃 */
+      --neutral: #64748b;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      overflow: hidden;
+    }
+
+    #game-wrapper {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* 頂部狀態列 */
+    header {
+      height: 54px;
+      background: rgba(30, 41, 59, 0.9);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      z-index: 10;
+    }
+    .brand { font-weight: 700; font-size: 1.05rem; letter-spacing: 0.5px; display: flex; align-items: center; gap: 8px; }
+    .scoreboard { display: flex; gap: 12px; font-size: 0.9rem; font-weight: 600; }
+    .score-pill {
+      display: flex; align-items: center; gap: 6px;
+      background: rgba(15, 23, 42, 0.6);
+      padding: 4px 10px; border-radius: 999px;
+      border: 1px solid var(--border);
+    }
+    .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+
+    /* 畫布區 */
+    #canvas-container {
+      flex: 1;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at center, #1e293b 0%, #0f172a 100%);
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+      touch-action: none;
+      cursor: crosshair;
+    }
+
+    /* 大廳 / 結算遮罩 */
+    .overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.85);
+      backdrop-filter: blur(6px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 50;
+      padding: 16px;
+    }
+    .overlay.hidden { display: none; }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px 24px;
+      width: 100%;
+      max-width: 440px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+      text-align: center;
+    }
+    .card h1 { font-size: 1.7rem; margin-bottom: 8px; }
+    .card p.sub { color: var(--muted); font-size: 0.9rem; margin-bottom: 20px; line-height: 1.5; }
+
+    .input-group { display: flex; gap: 8px; margin-bottom: 12px; }
+    input[type="text"] {
+      flex: 1;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      outline: none;
+    }
+    input[type="text"]:focus { border-color: var(--p0); }
+
+    button {
+      background: var(--p0);
+      color: #0f172a;
+      border: none;
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-weight: 700;
+      font-size: 0.95rem;
+      cursor: pointer;
+      transition: transform 0.1s, opacity 0.2s;
+    }
+    button:hover { opacity: 0.9; }
+    button:active { transform: scale(0.97); }
+    button.secondary { background: #334155; color: var(--text); }
+    button.danger { background: var(--p1); color: #fff; }
+    button.success { background: var(--p2); color: #0f172a; }
+    button.full { width: 100%; margin-top: 8px; }
+
+    .divider {
+      display: flex; align-items: center; text-align: center;
+      color: var(--muted); font-size: 0.8rem; margin: 16px 0;
+    }
+    .divider::before, .divider::after {
+      content: ""; flex: 1; border-bottom: 1px solid var(--border);
+    }
+    .divider:not(:empty)::before { margin-right: .75em; }
+    .divider:not(:empty)::after { margin-left: .75em; }
+
+    /* 等待室玩家列表 */
+    .player-list {
+      text-align: left;
+      background: var(--bg);
+      border-radius: 8px;
+      padding: 12px;
+      margin: 14px 0;
+      border: 1px solid var(--border);
+      min-height: 90px;
+    }
+    .player-item {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 6px 4px; font-size: 0.95rem;
+      border-bottom: 1px solid rgba(51, 65, 85, 0.5);
+    }
+    .player-item:last-child { border-bottom: none; }
+    .room-code-box {
+      background: var(--bg);
+      border: 1px dashed var(--p0);
+      padding: 10px;
+      border-radius: 8px;
+      font-family: monospace;
+      font-size: 1.25rem;
+      color: var(--p0);
+      letter-spacing: 2px;
+      margin-bottom: 10px;
+      cursor: pointer;
+    }
+    .hint { font-size: 0.8rem; color: var(--muted); margin-top: 8px; }
+    #status-msg { font-size: 0.85rem; color: var(--p3); margin-top: 10px; min-height: 18px; }
+  </style>
+</head>
+<body>
+
+<div id="game-wrapper">
+  <header>
+    <div class="brand">⚔️ 領土爭霸戰 <span id="mode-badge" style="font-size:0.75rem;color:var(--muted);font-weight:400;"></span></div>
+    <div class="scoreboard" id="scoreboard"></div>
+    <button class="secondary" style="padding:5px 10px;font-size:0.8rem;" onclick="location.reload()">返回大廳</button>
+  </header>
+
+  <div id="canvas-container">
+    <canvas id="gameCanvas"></canvas>
+  </div>
+</div>
+
+<!-- 大廳畫面 -->
+<div class="overlay" id="lobby-overlay">
+  <div class="card">
+    <h1>⚔️ 領土爭霸戰</h1>
+    <p class="sub">拖曳己方據點出兵，奪取所有敵方領土！<br>採用 PeerJS 點對點連線，免後端即可多人對戰。</p>
+
+    <div class="input-group">
+      <input type="text" id="player-name" placeholder="你的暱稱（預設：指揮官）" maxlength="12" />
+    </div>
+
+    <div id="lobby-main">
+      <button class="full" onclick="createRoom()">🌐 建立多人房間（當房主）</button>
+
+      <div class="divider">或加入好友房間</div>
+
+      <div class="input-group">
+        <input type="text" id="join-code" placeholder="輸入 6 碼房間代碼" maxlength="12" style="text-transform:uppercase;" />
+        <button class="secondary" onclick="joinRoom()">加入</button>
+      </div>
+
+      <div class="divider">單機練習</div>
+      <button class="success full" onclick="startSinglePlayer()">🤖 單人對戰 3 個電腦 AI</button>
+    </div>
+
+    <!-- 等待室介面 -->
+    <div id="lobby-room" style="display:none;">
+      <p style="font-size:0.85rem;color:var(--muted);margin-bottom:6px;">點擊複製房間代碼，傳給好友加入：</p>
+      <div class="room-code-box" id="display-room-code" onclick="copyRoomCode()" title="點擊複製">------</div>
+      <div class="player-list" id="player-list"></div>
+      <button id="btn-start-mp" class="success full" onclick="hostStartGame()" style="display:none;">開始對戰 (最少 2 人，未滿可補 AI)</button>
+      <button class="secondary full" onclick="location.reload()">離開房間</button>
+    </div>
+
+    <div id="status-msg"></div>
+  </div>
+</div>
+
+<!-- 遊戲結束畫面 -->
+<div class="overlay hidden" id="gameover-overlay">
+  <div class="card">
+    <h1 id="winner-title">遊戲結束</h1>
+    <p class="sub" id="winner-sub"></p>
+    <button class="full" onclick="location.reload()">回到大廳再來一局</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  // === 基本常數 ===
+  const COLORS = ["#38bdf8", "#f43f5e", "#4ade80", "#facc15"];
+  const COLOR_NAMES = ["藍方", "紅方", "綠方", "黃方"];
+  const NEUTRAL_COLOR = "#64748b";
+  const WORLD_W = 1000;
+  const WORLD_H = 620;
+
+  // === DOM ===
+  const canvas = document.getElementById("gameCanvas");
+  const ctx = canvas.getContext("2d");
+  const scoreboardEl = document.getElementById("scoreboard");
+  const lobbyOverlay = document.getElementById("lobby-overlay");
+  const gameoverOverlay = document.getElementById("gameover-overlay");
+  const statusMsg = document.getElementById("status-msg");
+
+  // === 遊戲狀態 ===
+  let mode = "none"; // "single" | "mp-host" | "mp-client"
+  let myId = 0; // 0~3
+  let peer = null;
+  let conns = []; // host 用：所有連線的 client
+  let hostConn = null; // client 用：連到 host 的連線
+  let roomCode = "";
+  let players = []; // { id, name, color, isAI, peerId }
+
+  let nodes = []; // { id, x, y, radius, owner (-1 neutral, 0-3), troops, maxTroops, prodRate, isTower }
+  let troops = []; // { id, owner, fromX, fromY, x, y, targetId, count, speed }
+  let isRunning = false;
+  let lastTime = 0;
+  let aiTimer = 0;
+  let syncTimer = 0;
+  let nextTroopId = 1;
+
+  // === 互動拖曳狀態 ===
+  let selectedNodes = new Set();
+  let isDragging = false;
+  let pointerPos = { x: 0, y: 0 };
+
+  // === 畫布縮放 ===
+  let scale = 1, offsetX = 0, offsetY = 0;
+  function resizeCanvas() {
+    const container = document.getElementById("canvas-container");
+    const cw = container.clientWidth;
+    const ch = container.clientHeight;
+    canvas.width = cw;
+    canvas.height = ch;
+    scale = Math.min(cw / WORLD_W, ch / WORLD_H) * 0.96;
+    offsetX = (cw - WORLD_W * scale) / 2;
+    offsetY = (ch - WORLD_H * scale) / 2;
+  }
+  window.addEventListener("resize", resizeCanvas);
+  resizeCanvas();
+
+  function toWorld(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: (clientX - rect.left - offsetX) / scale,
+      y: (clientY - rect.top - offsetY) / scale
+    };
+  }
+
+  // === 工具函式 ===
+  function getMyName() {
+    return (document.getElementById("player-name").value.trim() || "指揮官").slice(0, 12);
+  }
+  function randomCode() {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let s = "";
+    for (let i = 0; i < 6; i++) s += chars[Math.floor(Math.random() * chars.length)];
+    return s;
+  }
+  window.copyRoomCode = () => {
+    if (!roomCode) return;
+    navigator.clipboard.writeText(roomCode).then(() => {
+      statusMsg.textContent = "✅ 已複製房間代碼：" + roomCode;
+    });
+  };
+  function updateLobbyList() {
+    const listEl = document.getElementById("player-list");
+    listEl.innerHTML = players.map(p => `
+      <div class="player-item">
+        <span><span class="dot" style="background:${p.color};margin-right:6px;"></span>${escapeHtml(p.name)}</span>
+        <span style="font-size:0.8rem;color:var(--muted);">${p.isAI ? "AI" : (p.id === 0 ? "房主" : "玩家")}</span>
+      </div>
+    `).join("");
+  }
+  function escapeHtml(s) {
+    return s.replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+  }
+
+  // === 單機模式 ===
+  window.startSinglePlayer = () => {
+    mode = "single";
+    myId = 0;
+    players = [
+      { id: 0, name: getMyName(), color: COLORS[0], isAI: false },
+      { id: 1, name: "AI 紅鷹", color: COLORS[1], isAI: true },
+      { id: 2, name: "AI 翠狼", color: COLORS[2], isAI: true },
+      { id: 3, name: "AI 金獅", color: COLORS[3], isAI: true },
+    ];
+    document.getElementById("mode-badge").textContent = "（單機練習）";
+    generateMap(4);
+    lobbyOverlay.classList.add("hidden");
+    startLoop();
+  };
+
+  // === PeerJS 多人連線：建立房間（Host） ===
+  window.createRoom = () => {
+    statusMsg.textContent = "正在建立連線...";
+    roomCode = randomCode();
+    const peerId = "territory-game-" + roomCode;
+    peer = new Peer(peerId);
+
+    peer.on("open", () => {
+      mode = "mp-host";
+      myId = 0;
+      players = [{ id: 0, name: getMyName(), color: COLORS[0], isAI: false, peerId }];
+      document.getElementById("lobby-main").style.display = "none";
+      document.getElementById("lobby-room").style.display = "block";
+      document.getElementById("display-room-code").textContent = roomCode;
+      document.getElementById("btn-start-mp").style.display = "block";
+      document.getElementById("mode-badge").textContent = `（房間 ${roomCode}）`;
+      statusMsg.textContent = "等待好友加入中...";
+      updateLobbyList();
+    });
+
+    peer.on("connection", conn => {
+      if (isRunning || players.length >= 4) {
+        conn.on("open", () => conn.send({ type: "error", msg: "房間已滿或遊戲已開始" }));
+        return;
+      }
+      conns.push(conn);
+      conn.on("data", data => handleHostReceive(conn, data));
+      conn.on("close", () => {
+        players = players.filter(p => p.peerId !== conn.peer);
+        conns = conns.filter(c => c !== conn);
+        updateLobbyList();
+        broadcast({ type: "lobby", players });
+      });
+    });
+
+    peer.on("error", err => {
+      statusMsg.textContent = "連線錯誤：" + err.type;
+    });
+  };
+
+  // === PeerJS 多人連線：加入房間（Client） ===
+  window.joinRoom = () => {
+    const code = document.getElementById("join-code").value.trim().toUpperCase();
+    if (!code) { statusMsg.textContent = "請輸入房間代碼！"; return; }
+    statusMsg.textContent = "正在連線到房間 " + code + "...";
+    roomCode = code;
+    peer = new Peer();
+
+    peer.on("open", () => {
+      hostConn = peer.connect("territory-game-" + code);
+      hostConn.on("open", () => {
+        mode = "mp-client";
+        hostConn.send({ type: "join", name: getMyName() });
+      });
+      hostConn.on("data", data => handleClientReceive(data));
+      hostConn.on("close", () => {
+        if (isRunning) {
+          showGameOver("與房主斷線", "連線已中斷，請重新開始。");
+        } else {
+          statusMsg.textContent = "已與房主斷線";
+        }
+      });
+    });
+
+    peer.on("error", err => {
+      statusMsg.textContent = "找不到房間或連線失敗：" + err.type;
+    });
+  };
+
+  function handleHostReceive(conn, data) {
+    if (data.type === "join") {
+      const id = players.length;
+      if (id >= 4) return;
+      const newPlayer = { id, name: data.name || `玩家${id+1}`, color: COLORS[id], isAI: false, peerId: conn.peer };
+      players.push(newPlayer);
+      conn.send({ type: "joined", yourId: id, players });
+      updateLobbyList();
+      broadcast({ type: "lobby", players });
+      statusMsg.textContent = `${newPlayer.name} 已加入！`;
+    } else if (data.type === "command") {
+      executeSendTroops(data.owner, data.fromIds, data.targetId);
+    }
+  }
+
+  function handleClientReceive(data) {
+    if (data.type === "error") {
+      statusMsg.textContent = data.msg;
+      return;
+    }
+    if (data.type === "joined") {
+      myId = data.yourId;
+      players = data.players;
+      document.getElementById("lobby-main").style.display = "none";
+      document.getElementById("lobby-room").style.display = "block";
+      document.getElementById("display-room-code").textContent = roomCode;
+      document.getElementById("mode-badge").textContent = `（房間 ${roomCode}）`;
+      statusMsg.textContent = `成功加入！你是 ${COLOR_NAMES[myId]}，等待房主開始...`;
+      updateLobbyList();
+    } else if (data.type === "lobby") {
+      players = data.players;
+      updateLobbyList();
+    } else if (data.type === "start") {
+      players = data.players;
+      nodes = data.nodes;
+      troops = [];
+      lobbyOverlay.classList.add("hidden");
+      startLoop();
+    } else if (data.type === "state") {
+      // client 直接套用 host 同步的權威狀態
+      nodes = data.nodes;
+      troops = data.troops;
+      if (data.winner !== null && data.winner !== undefined) {
+        const w = players.find(p => p.id === data.winner);
+        showGameOver(`${w ? w.name : "未知"} 獲勝！`, w && w.id === myId ? "🎉 恭喜你統一了整片戰場！" : "再接再厲，下次一定贏！");
+      }
+    }
+  }
+
+  function broadcast(msg) {
+    conns.forEach(c => { if (c.open) c.send(msg); });
+  }
+
+  window.hostStartGame = () => {
+    if (mode !== "mp-host") return;
+    // 未滿 4 人可自動補 AI 讓戰局更熱鬧（若已有 2~3 位真人也可補到 4 人）
+    while (players.length < 4) {
+      const id = players.length;
+      players.push({ id, name: `AI ${COLOR_NAMES[id]}`, color: COLORS[id], isAI: true });
+    }
+    generateMap(players.length);
+    broadcast({ type: "start", players, nodes });
+    lobbyOverlay.classList.add("hidden");
+    startLoop();
+  };
+
+  // === 地圖產生 ===
+  function generateMap(playerCount) {
+    nodes = [];
+    troops = [];
+    let id = 0;
+
+    // 4 個角落出生點
+    const starts = [
+      { x: 110, y: 110 },
+      { x: WORLD_W - 110, y: WORLD_H - 110 },
+      { x: WORLD_W - 110, y: 110 },
+      { x: 110, y: WORLD_H - 110 },
+    ];
+    for (let i = 0; i < playerCount; i++) {
+      nodes.push({
+        id: id++,
+        x: starts[i].x,
+        y: starts[i].y,
+        radius: 34,
+        owner: i,
+        troops: 25,
+        maxTroops: 120,
+        prodRate: 2.2,
+        isTower: true
+      });
+    }
+
+    // 中央高價值能量塔
+    nodes.push({
+      id: id++,
+      x: WORLD_W / 2,
+      y: WORLD_H / 2,
+      radius: 38,
+      owner: -1,
+      troops: 20,
+      maxTroops: 150,
+      prodRate: 3.0,
+      isTower: true
+    });
+
+    // 對稱隨機中立據點
+    const targetNeutral = 12;
+    let attempts = 0;
+    while (nodes.length < playerCount + 1 + targetNeutral && attempts < 500) {
+      attempts++;
+      const x = 140 + Math.random() * (WORLD_W - 280);
+      const y = 90 + Math.random() * (WORLD_H - 180);
+      const r = 22 + Math.random() * 8;
+      if (nodes.every(n => Math.hypot(n.x - x, n.y - y) > n.radius + r + 48)) {
+        nodes.push({
+          id: id++,
+          x, y,
+          radius: r,
+          owner: -1,
+          troops: Math.floor(6 + Math.random() * 14),
+          maxTroops: 80,
+          prodRate: r > 26 ? 1.5 : 1.1,
+          isTower: false
+        });
+      }
+    }
+  }
+
+  // === 派兵指令 ===
+  function executeSendTroops(owner, fromIds, targetId) {
+    const target = nodes.find(n => n.id === targetId);
+    if (!target) return;
+    fromIds.forEach(fid => {
+      if (fid === targetId) return;
+      const src = nodes.find(n => n.id === fid);
+      if (!src || src.owner !== owner || src.troops < 2) return;
+      const sendCount = Math.floor(src.troops * 0.5);
+      if (sendCount < 1) return;
+      src.troops -= sendCount;
+      troops.push({
+        id: nextTroopId++,
+        owner,
+        x: src.x,
+        y: src.y,
+        targetId,
+        count: sendCount,
+        speed: 175
+      });
+    });
+  }
+
+  function requestSendTroops(fromIds, targetId) {
+    if (mode === "mp-client") {
+      if (hostConn && hostConn.open) {
+        hostConn.send({ type: "command", owner: myId, fromIds, targetId });
+      }
+    } else {
+      executeSendTroops(myId, fromIds, targetId);
+    }
+  }
+
+  // === 遊戲主迴圈 ===
+  function startLoop() {
+    isRunning = true;
+    lastTime = performance.now();
+    requestAnimationFrame(loop);
+  }
+
+  function loop(now) {
+    if (!isRunning) return;
+    const dt = Math.min((now - lastTime) / 1000, 0.05);
+    lastTime = now;
+
+    if (mode !== "mp-client") {
+      updateSimulation(dt);
+    }
+    render();
+    updateScoreboard();
+
+    requestAnimationFrame(loop);
+  }
+
+  function updateSimulation(dt) {
+    // 1. 據點產兵
+    nodes.forEach(n => {
+      if (n.owner !== -1 && n.troops < n.maxTroops) {
+        n.troops = Math.min(n.maxTroops, n.troops + n.prodRate * dt);
+      }
+    });
+
+    // 2. 軍隊移動與抵達判定
+    for (let i = troops.length - 1; i >= 0; i--) {
+      const tr = troops[i];
+      const target = nodes.find(n => n.id === tr.targetId);
+      if (!target) { troops.splice(i, 1); continue; }
+      const dx = target.x - tr.x;
+      const dy = target.y - tr.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist <= target.radius + 6) {
+        // 抵達
+        if (target.owner === tr.owner) {
+          target.troops += tr.count;
+        } else {
+          target.troops -= tr.count;
+          if (target.troops < 0) {
+            target.owner = tr.owner;
+            target.troops = Math.abs(target.troops);
+          }
+        }
+        troops.splice(i, 1);
+      } else {
+        tr.x += (dx / dist) * tr.speed * dt;
+        tr.y += (dy / dist) * tr.speed * dt;
+      }
+    }
+
+    // 3. AI 決策
+    aiTimer += dt;
+    if (aiTimer >= 1.2) {
+      aiTimer = 0;
+      players.filter(p => p.isAI).forEach(ai => runAI(ai.id));
+    }
+
+    // 4. 勝負判定
+    const aliveOwners = new Set();
+    nodes.forEach(n => { if (n.owner !== -1) aliveOwners.add(n.owner); });
+    troops.forEach(t => aliveOwners.add(t.owner));
+    let winner = null;
+    if (aliveOwners.size === 1) {
+      winner = [...aliveOwners][0];
+    }
+
+    // 5. Host 同步給 Clients（約 20fps）
+    if (mode === "mp-host") {
+      syncTimer += dt;
+      if (syncTimer >= 0.05 || winner !== null) {
+        syncTimer = 0;
+        broadcast({ type: "state", nodes, troops, winner });
+      }
+    }
+
+    if (winner !== null) {
+      const w = players.find(p => p.id === winner);
+      showGameOver(`${w ? w.name : "未知"} 獲勝！`, w && w.id === myId ? "🎉 恭喜你統一了整片戰場！" : "再接再厲，下次一定贏！");
+    }
+  }
+
+  function runAI(aiId) {
+    const myNodes = nodes.filter(n => n.owner === aiId && n.troops >= 12);
+    if (myNodes.length === 0) return;
+    // 挑一個兵最多的據點攻擊最弱的非己方鄰近據點
+    myNodes.sort((a, b) => b.troops - a.troops);
+    const src = myNodes[0];
+    const enemies = nodes.filter(n => n.owner !== aiId);
+    if (enemies.length === 0) return;
+    enemies.sort((a, b) => {
+      const scoreA = a.troops + Math.hypot(a.x - src.x, a.y - src.y) * 0.04;
+      const scoreB = b.troops + Math.hypot(b.x - src.x, b.y - src.y) * 0.04;
+      return scoreA - scoreB;
+    });
+    const target = enemies[0];
+    if (src.troops * 0.5 > target.troops * 0.6 || src.troops > 40) {
+      executeSendTroops(aiId, [src.id], target.id);
+    }
+  }
+
+  function showGameOver(title, sub) {
+    if (!isRunning) return;
+    isRunning = false;
+    document.getElementById("winner-title").textContent = title;
+    document.getElementById("winner-sub").textContent = sub;
+    gameoverOverlay.classList.remove("hidden");
+  }
+
+  // === 渲染 ===
+  function render() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.save();
+    ctx.translate(offsetX, offsetY);
+    ctx.scale(scale, scale);
+
+    // 網格背景
+    ctx.strokeStyle = "rgba(51, 65, 85, 0.25)";
+    ctx.lineWidth = 1;
+    for (let x = 0; x <= WORLD_W; x += 50) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, WORLD_H); ctx.stroke();
+    }
+    for (let y = 0; y <= WORLD_H; y += 50) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(WORLD_W, y); ctx.stroke();
+    }
+
+    // 拖曳連線預覽
+    if (isDragging && selectedNodes.size > 0) {
+      ctx.strokeStyle = COLORS[myId];
+      ctx.lineWidth = 3;
+      ctx.setLineDash([8, 6]);
+      selectedNodes.forEach(nid => {
+        const n = nodes.find(node => node.id === nid);
+        if (!n) return;
+        ctx.beginPath();
+        ctx.moveTo(n.x, n.y);
+        ctx.lineTo(pointerPos.x, pointerPos.y);
+        ctx.stroke();
+      });
+      ctx.setLineDash([]);
+    }
+
+    // 據點 Nodes
+    nodes.forEach(n => {
+      const color = n.owner === -1 ? NEUTRAL_COLOR : COLORS[n.owner];
+      const isSelected = selectedNodes.has(n.id);
+
+      // 光暈
+      if (isSelected) {
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, n.radius + 9, 0, Math.PI * 2);
+        ctx.strokeStyle = "#fff";
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      }
+
+      // 主體
+      ctx.beginPath();
+      ctx.arc(n.x, n.y, n.radius, 0, Math.PI * 2);
+      ctx.fillStyle = "#0f172a";
+      ctx.fill();
+      ctx.lineWidth = n.isTower ? 5 : 3;
+      ctx.strokeStyle = color;
+      ctx.stroke();
+
+      // 內圈填色
+      ctx.beginPath();
+      ctx.arc(n.x, n.y, n.radius - 6, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.globalAlpha = 0.28;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+
+      // 兵力數字
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = `bold ${n.isTower ? 18 : 15}px sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(Math.floor(n.troops), n.x, n.y);
+
+      if (n.isTower) {
+        ctx.font = "11px sans-serif";
+        ctx.fillStyle = color;
+        ctx.fillText("★", n.x, n.y - n.radius + 11);
+      }
+    });
+
+    // 移動中的軍隊
+    troops.forEach(tr => {
+      const color = COLORS[tr.owner];
+      ctx.beginPath();
+      ctx.arc(tr.x, tr.y, 12, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#0f172a";
+      ctx.stroke();
+
+      ctx.fillStyle = "#0f172a";
+      ctx.font = "bold 11px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(tr.count, tr.x, tr.y);
+    });
+
+    ctx.restore();
+  }
+
+  function updateScoreboard() {
+    if (!players.length) return;
+    scoreboardEl.innerHTML = players.map(p => {
+      const total = nodes.filter(n => n.owner === p.id).reduce((s, n) => s + Math.floor(n.troops), 0)
+                  + troops.filter(t => t.owner === p.id).reduce((s, t) => s + t.count, 0);
+      return `<div class="score-pill"><span class="dot" style="background:${p.color};"></span>${escapeHtml(p.name)}: ${total}</div>`;
+    }).join("");
+  }
+
+  // === 指標操作（支援滑鼠 & 觸控） ===
+  function findNodeAt(x, y) {
+    return nodes.find(n => Math.hypot(n.x - x, n.y - y) <= n.radius + 10);
+  }
+
+  function onPointerDown(e) {
+    if (!isRunning) return;
+    const p = toWorld(e.clientX, e.clientY);
+    pointerPos = p;
+    const hit = findNodeAt(p.x, p.y);
+    if (hit && hit.owner === myId) {
+      isDragging = true;
+      selectedNodes.clear();
+      selectedNodes.add(hit.id);
+    }
+  }
+
+  function onPointerMove(e) {
+    if (!isDragging) return;
+    const p = toWorld(e.clientX, e.clientY);
+    pointerPos = p;
+    const hit = findNodeAt(p.x, p.y);
+    if (hit && hit.owner === myId) {
+      selectedNodes.add(hit.id);
+    }
+  }
+
+  function onPointerUp(e) {
+    if (!isDragging) return;
+    const p = toWorld(e.clientX, e.clientY);
+    const hit = findNodeAt(p.x, p.y);
+    if (hit) {
+      requestSendTroops([...selectedNodes], hit.id);
+    }
+    isDragging = false;
+    selectedNodes.clear();
+  }
+
+  canvas.addEventListener("pointerdown", onPointerDown);
+  window.addEventListener("pointermove", onPointerMove);
+  window.addEventListener("pointerup", onPointerUp);
+})();
+</script>
+</body>
+</html>
