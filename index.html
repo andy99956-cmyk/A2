@@ -2,842 +2,1315 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
   <title>領土爭霸戰 | 多人連線佔領遊戲</title>
-  <!-- PeerJS CDN (免後端 WebRTC P2P 連線，適合 GitHub Pages) -->
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <!-- PeerJS CDN (免後端 WebRTC P2P 連線，適合 GitHub Pages)。async：就算 CDN 掛掉，單機模式仍可玩 -->
+  <script async src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <style>
     :root {
-      --bg: #0f172a;
-      --panel: #1e293b;
-      --border: #334155;
-      --text: #f8fafc;
-      --muted: #94a3b8;
-      --p0: #38bdf8; /* 玩家 1 - 藍 */
-      --p1: #f43f5e; /* 玩家 2 - 紅 */
-      --p2: #4ade80; /* 玩家 3 - 綠 */
-      --p3: #facc15; /* 玩家 4 - 黃 */
-      --neutral: #64748b;
+      --bg: #0f172a; --panel: #1e293b; --border: #334155;
+      --text: #f8fafc; --muted: #94a3b8;
+      --p0: #38bdf8; --p1: #f43f5e; --p2: #4ade80; --p3: #facc15;
+      --me: #38bdf8;
     }
-
-    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+    html, body { height: 100%; overflow: hidden; overscroll-behavior: none; position: fixed; inset: 0; width: 100%; }
     body {
-      background: var(--bg);
-      color: var(--text);
-      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      min-height: 100vh;
-      overflow: hidden;
+      background: var(--bg); color: var(--text);
+      font-family: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", "Segoe UI", system-ui, sans-serif;
+      -webkit-touch-callout: none;
     }
+    button, input, summary { touch-action: manipulation; font-family: inherit; }
+    [hidden] { display: none !important; }
 
     #game-wrapper {
-      position: relative;
-      width: 100vw;
-      height: 100vh;
-      display: flex;
-      flex-direction: column;
+      height: 100vh; height: 100dvh; display: flex; flex-direction: column;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     }
 
     /* 頂部狀態列 */
     header {
-      height: 54px;
-      background: rgba(30, 41, 59, 0.9);
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0 16px;
-      z-index: 10;
+      display: flex; align-items: center; gap: 8px; padding: 6px 10px;
+      background: rgba(30, 41, 59, .9); border-bottom: 1px solid var(--border); flex: none;
     }
-    .brand { font-weight: 700; font-size: 1.05rem; letter-spacing: 0.5px; display: flex; align-items: center; gap: 8px; }
-    .scoreboard { display: flex; gap: 12px; font-size: 0.9rem; font-weight: 600; }
+    .brand { font-weight: 700; font-size: 1rem; white-space: nowrap; }
+    #mode-badge { font-size: .75rem; color: var(--muted); font-weight: 400; }
+    #timer { font-weight: 700; font-variant-numeric: tabular-nums; min-width: 48px; text-align: center; }
+    #timer.sudden { color: #fb923c; }
+    .scoreboard { flex: 1; display: flex; gap: 6px; justify-content: center; min-width: 0; font-size: .82rem; font-weight: 600; }
     .score-pill {
-      display: flex; align-items: center; gap: 6px;
-      background: rgba(15, 23, 42, 0.6);
-      padding: 4px 10px; border-radius: 999px;
-      border: 1px solid var(--border);
+      display: flex; align-items: center; gap: 5px; min-width: 0;
+      background: rgba(15, 23, 42, .6); padding: 4px 9px; border-radius: 999px; border: 1px solid var(--border);
     }
-    .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+    .score-pill.me { border-color: var(--me); }
+    .score-pill.out { opacity: .35; text-decoration: line-through; }
+    .score-pill .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 90px; }
+    .score-pill .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }
+    .hbtn { padding: 0 10px; height: 36px; min-width: 40px; font-size: .82rem; white-space: nowrap; }
 
-    /* 畫布區 */
+    /* 戰場 + 操作列 */
+    #stage { flex: 1; min-height: 0; display: flex; flex-direction: column; }
     #canvas-container {
-      flex: 1;
-      position: relative;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      flex: 1; min-height: 0; min-width: 0; position: relative; overflow: hidden;
       background: radial-gradient(circle at center, #1e293b 0%, #0f172a 100%);
-      overflow: hidden;
     }
-    canvas {
-      display: block;
-      touch-action: none;
-      cursor: crosshair;
+    canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
+    #toast {
+      position: absolute; top: 8px; left: 50%; transform: translate(-50%, -8px); width: max-content; max-width: 94%;
+      background: rgba(15, 23, 42, .92); border: 1px solid var(--border); border-radius: 10px;
+      padding: 7px 14px; font-size: .9rem; font-weight: 600; text-align: center; line-height: 1.4;
+      opacity: 0; transition: opacity .2s, transform .2s; pointer-events: none;
+    }
+    #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+    #dock {
+      flex: none; display: flex; gap: 6px; justify-content: center; padding: 7px 8px;
+      background: rgba(30, 41, 59, .9); border-top: 1px solid var(--border);
+    }
+    .dock-row { display: flex; gap: 6px; }
+    .dock-row button {
+      position: relative; overflow: hidden; height: 48px; min-width: 74px; padding: 0 8px;
+      background: #334155; color: var(--text); font-size: .86rem; line-height: 1.2;
+    }
+    .dock-row button small { display: block; font-size: .7rem; font-weight: 400; opacity: .8; }
+    .dock-row button.on { background: var(--me); color: #0f172a; }
+    .dock-row button:disabled { opacity: .45; }
+    .skill .cd { position: absolute; inset: 0; background: rgba(2, 6, 23, .68); transform-origin: bottom; pointer-events: none; }
+    .skill .lab { position: relative; }
+    .skill.armed { outline: 3px solid #fff; outline-offset: -3px; }
+
+    /* 輕鬆模式：只留一顆大按鈕，字也放大 */
+    #btn-help { display: none; }
+    .simple #btn-help { display: block; flex: 1; max-width: 420px; min-height: 60px; font-size: 1.3rem; background: #86efac; }
+    .simple #btn-help:disabled { opacity: .45; }
+    .simple .dock-row { display: none !important; }
+    .simple #toast { font-size: 1.15rem; padding: 10px 16px; }
+    .simple .score-pill { font-size: 1rem; }
+    .tip { font-size: 1rem; color: #cbd5e1; line-height: 1.5; margin: 2px 0 6px; }
+    #btn-single { font-size: 1.35rem; padding: 18px; }
+
+    /* 手機直向 */
+    @media (max-width: 720px) and (orientation: portrait) {
+      header { flex-wrap: wrap; }
+      .brand { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+      .scoreboard { order: 9; flex: 1 0 100%; }
+      .score-pill { flex: 1; justify-content: center; padding: 3px 6px; font-size: .78rem; }
+      .score-pill .nm { max-width: 46px; }
+      #dock { flex-direction: column; }
+      .dock-row button { flex: 1; min-width: 0; padding: 0 2px; }
+    }
+    /* 手機橫向：操作列移到右側，把高度留給戰場 */
+    @media (max-height: 520px) and (orientation: landscape) {
+      header { padding: 3px 8px; }
+      .brand { font-size: .85rem; }
+      .hbtn { height: 32px; }
+      .score-pill { padding: 2px 8px; font-size: .76rem; }
+      .score-pill .nm { max-width: 60px; }
+      #stage { flex-direction: row; }
+      #dock { flex-direction: column; width: 158px; border-top: 0; border-left: 1px solid var(--border); padding: 6px; }
+      .dock-row { display: grid; grid-template-columns: 1fr 1fr; flex: 1; }
+      .dock-row button { height: auto; min-height: 38px; min-width: 0; padding: 0 2px; font-size: .8rem; }
+      #btn-all { grid-column: 1 / -1; }
     }
 
-    /* 大廳 / 結算遮罩 */
+    /* 大廳 / 結算 */
     .overlay {
-      position: fixed;
-      inset: 0;
-      background: rgba(15, 23, 42, 0.85);
-      backdrop-filter: blur(6px);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      z-index: 50;
-      padding: 16px;
+      position: fixed; inset: 0; background: rgba(15, 23, 42, .85);
+      -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+      display: flex; z-index: 50; overflow-y: auto; -webkit-overflow-scrolling: touch;
+      padding: calc(14px + env(safe-area-inset-top)) 14px calc(14px + env(safe-area-inset-bottom));
     }
     .overlay.hidden { display: none; }
-
     .card {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 28px 24px;
-      width: 100%;
-      max-width: 440px;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
-      text-align: center;
+      margin: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 16px;
+      padding: 22px 20px; width: 100%; max-width: 440px; box-shadow: 0 20px 50px rgba(0, 0, 0, .5); text-align: center;
     }
-    .card h1 { font-size: 1.7rem; margin-bottom: 8px; }
-    .card p.sub { color: var(--muted); font-size: 0.9rem; margin-bottom: 20px; line-height: 1.5; }
-
-    .input-group { display: flex; gap: 8px; margin-bottom: 12px; }
+    .card h1 { font-size: 1.6rem; margin-bottom: 6px; }
+    .card p.sub { color: var(--muted); font-size: .9rem; margin-bottom: 14px; line-height: 1.5; }
+    .input-group { display: flex; gap: 8px; margin-bottom: 10px; }
     input[type="text"] {
-      flex: 1;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      color: var(--text);
-      padding: 10px 12px;
-      border-radius: 8px;
-      font-size: 0.95rem;
-      outline: none;
+      flex: 1; min-width: 0; background: var(--bg); border: 1px solid var(--border); color: var(--text);
+      padding: 11px 12px; border-radius: 8px; font-size: 16px; /* 16px 以上 iOS 才不會自動放大 */
+      outline: none; user-select: text; -webkit-user-select: text;
     }
     input[type="text"]:focus { border-color: var(--p0); }
-
     button {
-      background: var(--p0);
-      color: #0f172a;
-      border: none;
-      padding: 10px 16px;
-      border-radius: 8px;
-      font-weight: 700;
-      font-size: 0.95rem;
-      cursor: pointer;
-      transition: transform 0.1s, opacity 0.2s;
+      background: var(--p0); color: #0f172a; border: none; padding: 12px 16px; border-radius: 8px;
+      font-weight: 700; font-size: .95rem; cursor: pointer; transition: transform .1s, opacity .2s;
     }
-    button:hover { opacity: 0.9; }
-    button:active { transform: scale(0.97); }
+    button:focus-visible, summary:focus-visible { outline: 3px solid #fff; outline-offset: 1px; }
+    button:active { transform: scale(.96); }
     button.secondary { background: #334155; color: var(--text); }
-    button.danger { background: var(--p1); color: #fff; }
-    button.success { background: var(--p2); color: #0f172a; }
+    button.success { background: var(--p2); }
     button.full { width: 100%; margin-top: 8px; }
-
-    .divider {
-      display: flex; align-items: center; text-align: center;
-      color: var(--muted); font-size: 0.8rem; margin: 16px 0;
-    }
-    .divider::before, .divider::after {
-      content: ""; flex: 1; border-bottom: 1px solid var(--border);
-    }
-    .divider:not(:empty)::before { margin-right: .75em; }
-    .divider:not(:empty)::after { margin-left: .75em; }
-
-    /* 等待室玩家列表 */
-    .player-list {
-      text-align: left;
-      background: var(--bg);
-      border-radius: 8px;
-      padding: 12px;
-      margin: 14px 0;
-      border: 1px solid var(--border);
-      min-height: 90px;
-    }
-    .player-item {
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 6px 4px; font-size: 0.95rem;
-      border-bottom: 1px solid rgba(51, 65, 85, 0.5);
-    }
+    .divider { display: flex; align-items: center; color: var(--muted); font-size: .8rem; margin: 14px 0 10px; }
+    .divider::before, .divider::after { content: ""; flex: 1; border-bottom: 1px solid var(--border); }
+    .divider::before { margin-right: .75em; } .divider::after { margin-left: .75em; }
+    .opt { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 1rem; }
+    .opt > span { color: var(--muted); width: 66px; text-align: left; flex: none; }
+    .seg { flex: 1; display: flex; gap: 6px; }
+    .seg button { flex: 1; padding: 12px 2px; background: var(--bg); color: var(--text); border: 1px solid var(--border); font-size: 1rem; }
+    .seg button.on { background: #e2e8f0; color: #0f172a; border-color: #e2e8f0; }
+    details { text-align: left; margin-top: 14px; font-size: 1rem; line-height: 1.6; border-top: 1px solid var(--border); padding-top: 8px; }
+    summary { cursor: pointer; font-weight: 700; padding: 6px 0; }
+    details ul { padding-left: 1.2em; color: #cbd5e1; }
+    details li { margin-bottom: 4px; }
+    .player-list { text-align: left; background: var(--bg); border-radius: 8px; padding: 8px 12px; margin: 12px 0; border: 1px solid var(--border); min-height: 80px; }
+    .player-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 0; font-size: .95rem; border-bottom: 1px solid rgba(51, 65, 85, .5); }
     .player-item:last-child { border-bottom: none; }
-    .room-code-box {
-      background: var(--bg);
-      border: 1px dashed var(--p0);
-      padding: 10px;
-      border-radius: 8px;
-      font-family: monospace;
-      font-size: 1.25rem;
-      color: var(--p0);
-      letter-spacing: 2px;
-      margin-bottom: 10px;
-      cursor: pointer;
-    }
-    .hint { font-size: 0.8rem; color: var(--muted); margin-top: 8px; }
-    #status-msg { font-size: 0.85rem; color: var(--p3); margin-top: 10px; min-height: 18px; }
+    .player-item small { color: var(--muted); font-size: .8rem; text-align: right; }
+    .room-code-box { background: var(--bg); border: 1px dashed var(--p0); padding: 10px; border-radius: 8px; font-family: monospace; font-size: 1.5rem; color: var(--p0); letter-spacing: 4px; cursor: pointer; }
+    #status-msg { font-size: .88rem; color: var(--p3); margin-top: 10px; min-height: 18px; line-height: 1.4; }
   </style>
 </head>
 <body>
 
 <div id="game-wrapper">
   <header>
-    <div class="brand">⚔️ 領土爭霸戰 <span id="mode-badge" style="font-size:0.75rem;color:var(--muted);font-weight:400;"></span></div>
+    <div class="brand">⚔️ 領土爭霸戰 <span id="mode-badge"></span></div>
     <div class="scoreboard" id="scoreboard"></div>
-    <button class="secondary" style="padding:5px 10px;font-size:0.8rem;" onclick="location.reload()">返回大廳</button>
+    <div id="timer" aria-label="剩餘時間">5:00</div>
+    <button class="secondary hbtn" id="btn-pause" aria-label="暫停或繼續">⏸️</button>
+    <button class="secondary hbtn" id="btn-sound" aria-label="音效開關">🔊</button>
+    <button class="secondary hbtn" id="btn-leave">離開</button>
   </header>
 
-  <div id="canvas-container">
-    <canvas id="gameCanvas"></canvas>
+  <div id="stage">
+    <div id="canvas-container">
+      <canvas id="gameCanvas"></canvas>
+      <div id="toast" role="status"></div>
+    </div>
+    <div id="dock">
+      <button id="btn-help">💡 <span style="display:inline-block">幫我</span><span style="display:inline-block">出兵</span></button>
+      <div class="dock-row">
+        <button data-ratio="0.25">25%</button>
+        <button data-ratio="0.5" class="on">50%</button>
+        <button data-ratio="0.75">75%</button>
+        <button data-ratio="1">全軍</button>
+        <button id="btn-all">全選</button>
+      </div>
+      <div class="dock-row">
+        <button id="btn-up" disabled>⬆️ 升級<small>先點據點</small></button>
+        <button class="skill" data-skill="0"><span class="cd"></span><span class="lab">☄️ 隕石<small>轟炸敵方</small></span></button>
+        <button class="skill" data-skill="1"><span class="cd"></span><span class="lab">🛡️ 護盾<small>保護己方</small></span></button>
+        <button class="skill" data-skill="2"><span class="cd"></span><span class="lab">⚡ 急行軍<small>全軍加速</small></span></button>
+      </div>
+    </div>
   </div>
 </div>
 
-<!-- 大廳畫面 -->
+<!-- 大廳 -->
 <div class="overlay" id="lobby-overlay">
   <div class="card">
     <h1>⚔️ 領土爭霸戰</h1>
-    <p class="sub">拖曳己方據點出兵，奪取所有敵方領土！<br>採用 PeerJS 點對點連線，免後端即可多人對戰。</p>
-
-    <div class="input-group">
-      <input type="text" id="player-name" placeholder="你的暱稱（預設：指揮官）" maxlength="12" />
-    </div>
+    <p class="sub">從己方據點出兵，奪下整片戰場！</p>
 
     <div id="lobby-main">
-      <button class="full" onclick="createRoom()">🌐 建立多人房間（當房主）</button>
+      <div class="opt"><span>對手數量</span><div class="seg" id="seg-foes"><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button></div></div>
+      <div class="opt"><span>難度</span><div class="seg seg-diff"><button data-v="0">輕鬆</button><button data-v="1">簡單</button><button data-v="2">普通</button><button data-v="3">困難</button></div></div>
+      <p class="tip"></p>
+      <button class="success full" id="btn-single">▶️ 開始玩</button>
 
-      <div class="divider">或加入好友房間</div>
-
+      <div class="divider">和家人朋友一起玩</div>
       <div class="input-group">
-        <input type="text" id="join-code" placeholder="輸入 6 碼房間代碼" maxlength="12" style="text-transform:uppercase;" />
-        <button class="secondary" onclick="joinRoom()">加入</button>
+        <input type="text" id="player-name" placeholder="你的暱稱（預設：指揮官）" maxlength="12" autocomplete="off" />
       </div>
 
-      <div class="divider">單機練習</div>
-      <button class="success full" onclick="startSinglePlayer()">🤖 單人對戰 3 個電腦 AI</button>
+      <button class="full" id="btn-create" style="margin:0 0 10px;">🌐 建立房間（當房主）</button>
+      <div class="input-group" style="margin-bottom:0;">
+        <input type="text" id="join-code" placeholder="6 碼房間代碼" maxlength="6" style="text-transform:uppercase;" autocomplete="off" autocapitalize="characters" />
+        <button class="secondary" id="btn-join">加入</button>
+      </div>
+
+      <details>
+        <summary>📖 怎麼玩</summary>
+        <p><b>輕鬆模式</b></p>
+        <ul>
+          <li>點一下有<b>綠色圈圈</b>的據點，就會自動派兵過去。</li>
+          <li>數字是兵的數量，會自己慢慢變多。</li>
+          <li>全部變成你的顏色就贏了。不知道點哪裡，就按「💡 幫我出兵」。</li>
+        </ul>
+        <p><b>簡單、普通、困難（完整玩法）</b></p>
+        <ul>
+          <li><b>出兵：</b>從己方據點拖曳到目標；或先點己方據點（可點多個），再點目標。</li>
+          <li><b>調兵：</b>拖曳到自己的據點即可增援。拖曳時掃過己方據點會一起出兵。</li>
+          <li><b>升級：</b>點一個己方據點後按「升級」，花兵力換取更快產兵與更高上限。</li>
+          <li><b>攔截：</b>敵我部隊在路上相遇會互相抵銷。</li>
+          <li><b>★ 主堡</b>防禦 +60%、<b>⚙️ 工廠</b>產兵快、<b>🏰 堡壘</b>防禦 +50%、<b>🏹 箭塔</b>射擊路過敵軍、<b>💎 水晶</b>讓技能冷卻快一倍。</li>
+          <li><b>決戰時刻：</b>3 分鐘後全場產兵加倍；5 分鐘到，據點最多的人獲勝。</li>
+        </ul>
+      </details>
     </div>
 
-    <!-- 等待室介面 -->
-    <div id="lobby-room" style="display:none;">
-      <p style="font-size:0.85rem;color:var(--muted);margin-bottom:6px;">點擊複製房間代碼，傳給好友加入：</p>
-      <div class="room-code-box" id="display-room-code" onclick="copyRoomCode()" title="點擊複製">------</div>
+    <!-- 等待室 -->
+    <div id="lobby-room" hidden>
+      <div class="room-code-box" id="display-room-code" title="點擊複製">------</div>
+      <button class="full" id="btn-share">📤 傳邀請連結給朋友</button>
       <div class="player-list" id="player-list"></div>
-      <button id="btn-start-mp" class="success full" onclick="hostStartGame()" style="display:none;">開始對戰 (最少 2 人，未滿可補 AI)</button>
-      <button class="secondary full" onclick="location.reload()">離開房間</button>
+      <div id="host-opts" hidden>
+        <div class="opt"><span>空位補 AI</span><div class="seg" id="seg-fill"><button data-v="1">補滿 4 人</button><button data-v="0">不補</button></div></div>
+        <div class="opt"><span>難度</span><div class="seg seg-diff"><button data-v="0">輕鬆</button><button data-v="1">簡單</button><button data-v="2">普通</button><button data-v="3">困難</button></div></div>
+      <p class="tip"></p>
+        <button class="success full" id="btn-start-mp">開始對戰</button>
+      </div>
+      <button class="secondary full" id="btn-leave-room">離開房間</button>
     </div>
-
-    <div id="status-msg"></div>
+    <div id="status-msg" role="status"></div>
   </div>
 </div>
 
-<!-- 遊戲結束畫面 -->
+<!-- 結算 -->
 <div class="overlay hidden" id="gameover-overlay">
   <div class="card">
     <h1 id="winner-title">遊戲結束</h1>
     <p class="sub" id="winner-sub"></p>
-    <button class="full" onclick="location.reload()">回到大廳再來一局</button>
+    <div class="player-list" id="result-list"></div>
+    <button class="success full" id="btn-again">再來一局</button>
+    <button class="secondary full" id="btn-lobby">回到大廳</button>
   </div>
 </div>
 
 <script>
 (() => {
-  // === 基本常數 ===
+  // === 平衡參數（想調整手感改這裡就好） ===
   const COLORS = ["#38bdf8", "#f43f5e", "#4ade80", "#facc15"];
   const COLOR_NAMES = ["藍方", "紅方", "綠方", "黃方"];
+  const AI_NAMES = ["AI 藍鯨", "AI 紅鷹", "AI 翠狼", "AI 金獅"];
   const NEUTRAL_COLOR = "#64748b";
-  const WORLD_W = 1000;
-  const WORLD_H = 620;
+  const WORLD_W = 880, WORLD_H = 600;
+  const SUDDEN_AT = 180, TIME_LIMIT = 300;
+  let TROOP_SPEED = 105;
+  const MAX_LEVEL = 3;
+  const UP_COST = [0, 20, 40];           // UP_COST[目前等級] = 升級花費
+  const TYPES = {
+    hq:      { icon: "★",  r: 40, cap: 100, prod: 2.0, value: 1.5, def: 1.6 },
+    normal:  { icon: "",   r: 30, cap: 60,  prod: 1.0, value: 1.0 },
+    factory: { icon: "⚙️", r: 32, cap: 60,  prod: 1.8, value: 1.6 },
+    fort:    { icon: "🏰", r: 33, cap: 80,  prod: 0.9, value: 1.0, def: 1.5 },
+    tower:   { icon: "🏹", r: 31, cap: 50,  prod: 0.9, value: 1.1, range: 135 },
+    crystal: { icon: "💎", r: 40, cap: 80,  prod: 1.5, value: 1.6 },
+  };
+  const SKILL_CD = [26, 20, 22];         // 隕石 / 護盾 / 急行軍 冷卻秒數
+  // 輕鬆模式：給小朋友、長輩和第一次玩的人。點一下就出兵、數字大的贏、主堡不會被攻下
+  const EASY = { size: 1.45, speed: 80, aiProd: 0.45, aiCap: 0.5, myProd: 1.25, aiWait: 12, peace: 60, mpLimit: 240 };
+  const LEVELS = ["輕鬆", "簡單", "普通", "困難"];
+  const LEVEL_TIPS = ["點一下就會派兵，不會輸，慢慢玩就好", "完整玩法，電腦反應很慢", "完整玩法，電腦會用技能", "完整玩法，電腦又快又聰明"];
+  const ANIMALS = ["🐳", "🦅", "🐺", "🦁"];
+  const DIFF = [
+    { tick: 5.0, sources: 1, margin: 1.5,  pick: 3, skills: false, defend: false },
+    { tick: 3.6, sources: 1, margin: 1.5,  pick: 3, skills: false, defend: false },
+    { tick: 2.1, sources: 2, margin: 1.25, pick: 2, skills: true,  defend: false },
+    { tick: 1.4, sources: 4, margin: 1.12, pick: 1, skills: true,  defend: true  },
+  ];
 
   // === DOM ===
-  const canvas = document.getElementById("gameCanvas");
-  const ctx = canvas.getContext("2d");
-  const scoreboardEl = document.getElementById("scoreboard");
-  const lobbyOverlay = document.getElementById("lobby-overlay");
-  const gameoverOverlay = document.getElementById("gameover-overlay");
-  const statusMsg = document.getElementById("status-msg");
+  const $ = id => document.getElementById(id);
+  const canvas = $("gameCanvas"), ctx = canvas.getContext("2d"), container = $("canvas-container");
+  const statusMsg = $("status-msg"), lobbyOverlay = $("lobby-overlay"), gameoverOverlay = $("gameover-overlay");
 
-  // === 遊戲狀態 ===
-  let mode = "none"; // "single" | "mp-host" | "mp-client"
-  let myId = 0; // 0~3
-  let peer = null;
-  let conns = []; // host 用：所有連線的 client
-  let hostConn = null; // client 用：連到 host 的連線
-  let roomCode = "";
-  let players = []; // { id, name, color, isAI, peerId }
+  // === 本機設定（無痕模式或被封鎖時自動略過） ===
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem("territory-" + k); return v === null ? d : v; } catch { return d; } },
+    set(k, v) { try { localStorage.setItem("territory-" + k, v); } catch {} }
+  };
 
-  let nodes = []; // { id, x, y, radius, owner (-1 neutral, 0-3), troops, maxTroops, prodRate, isTower }
-  let troops = []; // { id, owner, fromX, fromY, x, y, targetId, count, speed }
-  let isRunning = false;
-  let lastTime = 0;
-  let aiTimer = 0;
-  let syncTimer = 0;
-  let nextTroopId = 1;
+  // === 狀態 ===
+  let mode = "none";                     // "single" | "mp-host" | "mp-client"
+  let myId = 0, peer = null, conns = [], hostConn = null, roomCode = "";
+  let players = [];                      // { id, name, isAI, peerId }
+  let nodes = [], troops = [];
+  let cds = {}, rush = {}, stats = {}, outSet = new Set(), aiTimers = {};
+  let elapsed = 0, suddenDone = false, events = [];
+  let isRunning = false, lastTime = 0, syncTimer = 0, uiTimer = 0, nextTroopId = 1, lastStateAt = 0;
+  let foes = +store.get("foes2", 1), difficulty = +store.get("level", 0), fillAI = +store.get("fill", 1);
 
-  // === 互動拖曳狀態 ===
-  let selectedNodes = new Set();
-  let isDragging = false;
-  let pointerPos = { x: 0, y: 0 };
+  let ratio = 0.5, selected = new Set(), armed = -1;
+  let drag = null;                       // { pid, startId, wasSelected, moved, sx, sy }
+  let pointer = { x: 0, y: 0 }, hoverId = -1;
 
-  // === 畫布縮放 ===
-  let scale = 1, offsetX = 0, offsetY = 0;
+  let simple = false, paused = false, lastAct = 0;
+  const rad = type => TYPES[type].r * (simple ? EASY.size : 1);
+  const isBot = id => { const p = players.find(x => x.id === id); return !!p && p.isAI; };
+  const safeHome = n => simple && n.home >= 0 && n.home === n.owner && !isBot(n.owner);
+  // 玩超過 2 分半後電腦越來越累，避免僵持不下
+  const aiTired = () => Math.max(0.1, Math.min(1, 1 - (elapsed - 150) / 150));
+  const timeLimit = () => !simple ? TIME_LIMIT : mode === "single" ? Infinity : EASY.mpLimit;
+  function setSimple(v) { simple = v; TROOP_SPEED = v ? EASY.speed : 105; document.body.classList.toggle("simple", v); }
+  function paintTip() { document.querySelectorAll(".tip").forEach(e => e.textContent = LEVEL_TIPS[difficulty]); }
+
+  const nodeById = id => nodes[id];      // id 就是索引
+  const playerById = id => players.find(p => p.id === id);
+  const defOf = n => (!simple && TYPES[n.type].def || 1) * (n.shield > 0 ? 3 : 1);
+  const capOf = n => Math.round(TYPES[n.type].cap * (1 + 0.5 * (n.level - 1)) * (simple && isBot(n.owner) ? EASY.aiCap : 1));
+  const prodOf = n => TYPES[n.type].prod * (1 + 0.5 * (n.level - 1)) * (simple ? (isBot(n.owner) ? EASY.aiProd * aiTired() : EASY.myProd) : elapsed >= SUDDEN_AT ? 2 : 1);
+  const escapeHtml = s => String(s).replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+  const cleanName = s => (String(s || "").trim() || "指揮官").slice(0, 12);
+
+  // === 畫面座標：直向手機把地圖轉 90 度，並讓自己的主堡永遠在左下角 ===
+  let cw = 1, ch = 1, scale = 1, offX = 0, offY = 0, portrait = false, flipX = false, flipY = false;
   function resizeCanvas() {
-    const container = document.getElementById("canvas-container");
-    const cw = container.clientWidth;
-    const ch = container.clientHeight;
-    canvas.width = cw;
-    canvas.height = ch;
-    scale = Math.min(cw / WORLD_W, ch / WORLD_H) * 0.96;
-    offsetX = (cw - WORLD_W * scale) / 2;
-    offsetY = (ch - WORLD_H * scale) / 2;
+    cw = container.clientWidth || 1; ch = container.clientHeight || 1;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    canvas.width = Math.round(cw * dpr); canvas.height = Math.round(ch * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    portrait = ch > cw;
+    const vw = portrait ? WORLD_H : WORLD_W, vh = portrait ? WORLD_W : WORLD_H;
+    const pad = simple && portrait ? 56 : 0;   // 輕鬆模式直向時，上方留一條給提示文字
+    scale = Math.min(cw / vw, (ch - pad) / vh);
+    offX = (cw - vw * scale) / 2; offY = pad + (ch - pad - vh * scale) / 2;
+    orientToMe();
   }
-  window.addEventListener("resize", resizeCanvas);
-  resizeCanvas();
-
-  function toWorld(clientX, clientY) {
-    const rect = canvas.getBoundingClientRect();
-    return {
-      x: (clientX - rect.left - offsetX) / scale,
-      y: (clientY - rect.top - offsetY) / scale
-    };
+  function orientToMe() {
+    const hq = nodes.find(n => n.home === myId);
+    if (hq) {
+      const left = hq.x < WORLD_W / 2, top = hq.y < WORLD_H / 2;
+      flipX = portrait ? left : !left;
+      flipY = portrait ? !top : top;
+    }
+    territoryDirty = true;
+  }
+  function toScreen(x, y) {
+    if (flipX) x = WORLD_W - x;
+    if (flipY) y = WORLD_H - y;
+    return portrait ? [offX + y * scale, offY + x * scale] : [offX + x * scale, offY + y * scale];
+  }
+  function viewToWorld(vx, vy) {
+    let x = portrait ? vy : vx, y = portrait ? vx : vy;
+    return { x: flipX ? WORLD_W - x : x, y: flipY ? WORLD_H - y : y };
+  }
+  function toWorld(cx, cy) {
+    const r = canvas.getBoundingClientRect();
+    return viewToWorld((cx - r.left - offX) / scale, (cy - r.top - offY) / scale);
   }
 
-  // === 工具函式 ===
+  // === 音效與震動 ===
+  let audio = null, muted = store.get("muted", "0") === "1";
+  function unlockAudio() {
+    if (muted) return;
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      if (audio.state !== "running") audio.resume();
+    } catch {}
+  }
+  function beep(freq, to, dur, type = "sine", vol = 0.08, delay = 0) {
+    if (muted || !audio || audio.state !== "running") return;
+    const t = audio.currentTime + delay, o = audio.createOscillator(), g = audio.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t);
+    o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + dur);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(audio.destination); o.start(t); o.stop(t + dur);
+  }
+  const buzz = ms => { if (!muted && navigator.vibrate) try { navigator.vibrate(ms); } catch {} };
+  const sfx = {
+    send: () => beep(320, 520, 0.09, "triangle"),
+    cap: () => { beep(523, 523, 0.1, "triangle", 0.1); beep(784, 784, 0.16, "triangle", 0.1, 0.09); },
+    lose: () => beep(300, 110, 0.3, "sawtooth", 0.06),
+    boom: () => { beep(150, 30, 0.5, "square", 0.09); beep(90, 25, 0.6, "sawtooth", 0.08); },
+    up: () => [440, 554, 659].forEach((f, i) => beep(f, f, 0.1, "triangle", 0.09, i * 0.07)),
+    shield: () => beep(600, 900, 0.25, "sine", 0.08),
+    rush: () => beep(300, 1200, 0.3, "sawtooth", 0.04),
+    win: () => [523, 659, 784, 1047].forEach((f, i) => beep(f, f, 0.22, "triangle", 0.1, i * 0.13)),
+    over: () => [392, 330, 262].forEach((f, i) => beep(f, f, 0.28, "triangle", 0.09, i * 0.18)),
+  };
+
+  let toastTimer = 0;
+  function toast(msg, ms = 2200) {
+    const t = $("toast"); t.textContent = msg; t.classList.add("show");
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), ms);
+  }
+
+  // === 大廳 ===
+  function bindSeg(els, get, set) {
+    const paint = () => els.forEach(el => el.querySelectorAll("button").forEach(b => b.classList.toggle("on", +b.dataset.v === get())));
+    els.forEach(el => el.addEventListener("click", e => { const b = e.target.closest("button"); if (b) { set(+b.dataset.v); paint(); } }));
+    paint();
+  }
+  bindSeg([$("seg-foes")], () => foes, v => { foes = v; store.set("foes2", v); });
+  bindSeg([...document.querySelectorAll(".seg-diff")], () => difficulty, v => { difficulty = v; store.set("level", v); paintTip(); });
+  bindSeg([$("seg-fill")], () => fillAI, v => { fillAI = v; store.set("fill", v); });
+
+  $("player-name").value = store.get("name", "");
   function getMyName() {
-    return (document.getElementById("player-name").value.trim() || "指揮官").slice(0, 12);
+    store.set("name", $("player-name").value.trim());
+    return cleanName($("player-name").value);
   }
   function randomCode() {
     const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    let s = "";
-    for (let i = 0; i < 6; i++) s += chars[Math.floor(Math.random() * chars.length)];
+    let s = ""; for (let i = 0; i < 6; i++) s += chars[Math.floor(Math.random() * chars.length)];
     return s;
   }
-  window.copyRoomCode = () => {
-    if (!roomCode) return;
-    navigator.clipboard.writeText(roomCode).then(() => {
-      statusMsg.textContent = "✅ 已複製房間代碼：" + roomCode;
-    });
+  const baseUrl = () => location.href.split(/[?#]/)[0];
+  function goLobby() { location.href = baseUrl(); if (location.href === baseUrl()) location.reload(); }
+
+  async function copyText(text, ok) {
+    try { await navigator.clipboard.writeText(text); statusMsg.textContent = ok; }
+    catch { statusMsg.textContent = "無法自動複製，請手動告訴朋友代碼：" + roomCode; }
+  }
+  $("display-room-code").onclick = () => roomCode && copyText(roomCode, "✅ 已複製房間代碼：" + roomCode);
+  $("btn-share").onclick = async () => {
+    if (!/^https?:/.test(location.protocol)) return copyText(roomCode, "✅ 已複製房間代碼：" + roomCode);
+    const url = baseUrl() + "?room=" + roomCode;
+    if (navigator.share) {
+      try { await navigator.share({ title: "領土爭霸戰", text: "來跟我打一場！房間代碼 " + roomCode, url }); return; }
+      catch (e) { if (e.name === "AbortError") return; }
+    }
+    copyText(url, "✅ 已複製邀請連結，貼給朋友就能加入");
   };
   function updateLobbyList() {
-    const listEl = document.getElementById("player-list");
-    listEl.innerHTML = players.map(p => `
+    $("player-list").innerHTML = players.map(p => `
       <div class="player-item">
-        <span><span class="dot" style="background:${p.color};margin-right:6px;"></span>${escapeHtml(p.name)}</span>
-        <span style="font-size:0.8rem;color:var(--muted);">${p.isAI ? "AI" : (p.id === 0 ? "房主" : "玩家")}</span>
-      </div>
-    `).join("");
+        <span><span class="dot" style="background:${COLORS[p.id]};margin-right:6px;"></span>${escapeHtml(p.name)}</span>
+        <small>${p.isAI ? "AI" : p.id === 0 ? "房主" : "玩家"}${p.id === myId ? "（你）" : ""}</small>
+      </div>`).join("");
   }
-  function escapeHtml(s) {
-    return s.replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+  function showRoom(isHost) {
+    $("lobby-main").hidden = true; $("lobby-room").hidden = false; $("host-opts").hidden = !isHost;
+    $("display-room-code").textContent = roomCode;
+    $("mode-badge").textContent = `房間 ${roomCode}`;
+    updateLobbyList();
   }
 
-  // === 單機模式 ===
-  window.startSinglePlayer = () => {
-    mode = "single";
-    myId = 0;
-    players = [
-      { id: 0, name: getMyName(), color: COLORS[0], isAI: false },
-      { id: 1, name: "AI 紅鷹", color: COLORS[1], isAI: true },
-      { id: 2, name: "AI 翠狼", color: COLORS[2], isAI: true },
-      { id: 3, name: "AI 金獅", color: COLORS[3], isAI: true },
-    ];
-    document.getElementById("mode-badge").textContent = "（單機練習）";
-    generateMap(4);
-    lobbyOverlay.classList.add("hidden");
-    startLoop();
+  // === 單機 ===
+  function startSingle() {
+    mode = "single"; myId = 0;
+    players = [{ id: 0, name: getMyName(), isAI: false }];
+    for (let i = 1; i <= foes; i++) players.push({ id: i, name: AI_NAMES[i], isAI: true });
+    $("mode-badge").textContent = LEVELS[difficulty];
+    newMatch();
+  }
+
+  // === 多人連線 ===
+  const ERR = {
+    "peer-unavailable": "找不到這個房間，請確認代碼，以及房主的遊戲畫面還開著。",
+    "network": "連不到連線伺服器，請檢查網路。", "server-error": "連線伺服器忙線中，請稍後再試。",
+    "webrtc": "點對點連線失敗，請換個網路試試。", "browser-incompatible": "這個瀏覽器不支援連線對戰。",
   };
+  const errText = e => ERR[e.type] || "連線錯誤：" + e.type;
+  function peerReady() {
+    if (window.Peer) return true;
+    statusMsg.textContent = "連線元件還沒載入完成，請檢查網路後再試（單機模式不受影響）。";
+    return false;
+  }
+  function keepSignal(p) {               // 手機切去聊天軟體時訊號伺服器常會斷線，自動接回
+    p.on("disconnected", () => setTimeout(() => { if (!p.destroyed && p.disconnected) try { p.reconnect(); } catch {} }, 1500));
+  }
 
-  // === PeerJS 多人連線：建立房間（Host） ===
-  window.createRoom = () => {
-    statusMsg.textContent = "正在建立連線...";
+  function createRoom(tries = 0) {
+    if (!peerReady()) return;
+    if (peer) peer.destroy();
+    statusMsg.textContent = "正在建立房間...";
     roomCode = randomCode();
-    const peerId = "territory-game-" + roomCode;
-    peer = new Peer(peerId);
-
-    peer.on("open", () => {
-      mode = "mp-host";
-      myId = 0;
-      players = [{ id: 0, name: getMyName(), color: COLORS[0], isAI: false, peerId }];
-      document.getElementById("lobby-main").style.display = "none";
-      document.getElementById("lobby-room").style.display = "block";
-      document.getElementById("display-room-code").textContent = roomCode;
-      document.getElementById("btn-start-mp").style.display = "block";
-      document.getElementById("mode-badge").textContent = `（房間 ${roomCode}）`;
+    const p = peer = new Peer("territory-game-" + roomCode);
+    let opened = false;
+    p.on("open", () => {
+      if (opened) return;                // 重新接回訊號伺服器時也會觸發
+      opened = true; keepSignal(p);
+      mode = "mp-host"; myId = 0; conns = [];
+      players = [{ id: 0, name: getMyName(), isAI: false }];
+      showRoom(true);
       statusMsg.textContent = "等待好友加入中...";
-      updateLobbyList();
     });
+    p.on("connection", conn => {
+      conn.on("data", d => hostReceive(conn, d));
+      conn.on("close", () => hostDrop(conn));
+      conn.on("error", () => hostDrop(conn));
+      conn.on("iceStateChanged", s => { if (s === "failed" || s === "closed") hostDrop(conn); });
+    });
+    p.on("error", e => {
+      if (e.type === "unavailable-id" && tries < 3 && !opened) return createRoom(tries + 1);
+      if (!isRunning) statusMsg.textContent = errText(e);
+    });
+  }
 
-    peer.on("connection", conn => {
-      if (isRunning || players.length >= 4) {
-        conn.on("open", () => conn.send({ type: "error", msg: "房間已滿或遊戲已開始" }));
+  function hostReceive(conn, d) {
+    if (!d || typeof d !== "object") return;
+    conn.seen = performance.now();
+    const back = players.find(p => p.peerId === conn.peer && p.away);
+    if (back) {                          // 暫離的玩家回來了：把控制權還給他
+      back.isAI = back.away = false; back.name = back.realName;
+      toast(`${back.name} 回來了！`); buildScoreboard(); broadcast({ type: "lobby", players });
+    }
+    const me = players.find(p => p.peerId === conn.peer && !p.isAI);
+    if (d.type === "join") {
+      if (me) return;
+      const id = [1, 2, 3].find(i => !players.some(p => p.id === i && !p.isAI));
+      if (isRunning || id === undefined) {
+        conn.send({ type: "error", msg: isRunning ? "這場對戰已經開始，等結束後再加入。" : "房間已滿（最多 4 人）。" });
         return;
       }
-      conns.push(conn);
-      conn.on("data", data => handleHostReceive(conn, data));
-      conn.on("close", () => {
-        players = players.filter(p => p.peerId !== conn.peer);
-        conns = conns.filter(c => c !== conn);
-        updateLobbyList();
-        broadcast({ type: "lobby", players });
-      });
-    });
+      players = players.filter(p => p.id !== id);
+      players.push({ id, name: cleanName(d.name), isAI: false, peerId: conn.peer });
+      players.sort((a, b) => a.id - b.id);
+      if (!conns.includes(conn)) conns.push(conn);
+      conn.send({ type: "joined", yourId: id, players });
+      broadcast({ type: "lobby", players });
+      updateLobbyList();
+      statusMsg.textContent = $("winner-sub").textContent = `${cleanName(d.name)} 已加入！`;
+    } else if (me && isRunning) {        // 身分一律以連線為準，不相信對方送來的 owner
+      if (d.type === "send" && Array.isArray(d.from)) sendTroops(me.id, d.from.slice(0, 40), d.to, +d.ratio);
+      else if (d.type === "up") upgrade(me.id, d.id);
+      else if (d.type === "skill") castSkill(me.id, d.k, d.id);
+    }
+  }
+  function hostDrop(conn) {
+    if (!conns.includes(conn)) return;
+    conns = conns.filter(c => c !== conn);
+    const p = players.find(x => x.peerId === conn.peer);
+    if (!p) return;
+    if (isRunning) {                     // 中途離線：AI 接手，不影響其他人
+      if (!p.away) aiTakeOver(p);
+      p.away = false; p.peerId = null;
+    } else players = players.filter(x => x !== p);
+    updateLobbyList();
+    broadcast({ type: "lobby", players });
+  }
 
-    peer.on("error", err => {
-      statusMsg.textContent = "連線錯誤：" + err.type;
-    });
-  };
+  function aiTakeOver(p) {
+    toast(`${p.name} 離線，由 AI 接手`);
+    p.realName = p.name; p.isAI = true; p.name = p.name.slice(0, 8) + "(AI)";
+    buildScoreboard();
+  }
+  // 心跳：玩家每 2 秒報到一次，對戰中超過 10 秒沒消息就先由 AI 代打
+  setInterval(() => {
+    if (mode === "mp-client" && hostConn && hostConn.open) hostConn.send({ type: "ping" });
+    if (mode !== "mp-host" || !isRunning) return;
+    for (const c of conns) {
+      const p = players.find(x => x.peerId === c.peer);
+      if (p && !p.isAI && performance.now() - c.seen > 10000) { aiTakeOver(p); p.away = true; broadcast({ type: "lobby", players }); }
+    }
+  }, 2000);
 
-  // === PeerJS 多人連線：加入房間（Client） ===
-  window.joinRoom = () => {
-    const code = document.getElementById("join-code").value.trim().toUpperCase();
+  function joinRoom() {
+    const code = $("join-code").value.trim().toUpperCase();
     if (!code) { statusMsg.textContent = "請輸入房間代碼！"; return; }
+    if (!peerReady()) return;
+    if (peer) peer.destroy();
     statusMsg.textContent = "正在連線到房間 " + code + "...";
     roomCode = code;
-    peer = new Peer();
-
-    peer.on("open", () => {
-      hostConn = peer.connect("territory-game-" + code);
-      hostConn.on("open", () => {
-        mode = "mp-client";
-        hostConn.send({ type: "join", name: getMyName() });
-      });
-      hostConn.on("data", data => handleClientReceive(data));
-      hostConn.on("close", () => {
-        if (isRunning) {
-          showGameOver("與房主斷線", "連線已中斷，請重新開始。");
-        } else {
-          statusMsg.textContent = "已與房主斷線";
-        }
-      });
+    const p = peer = new Peer();
+    let joined = false;
+    const timer = setTimeout(() => {
+      if (!joined && peer === p) statusMsg.textContent = "連線逾時。請確認房主畫面還開著，或兩邊改用同一個 Wi-Fi 再試。";
+    }, 15000);
+    p.on("open", () => {
+      if (hostConn && hostConn.open) return;
+      const c = hostConn = p.connect("territory-game-" + code, { reliable: true });
+      c.on("open", () => c.send({ type: "join", name: getMyName() }));
+      c.on("data", d => { if (d && d.type === "joined") { joined = true; clearTimeout(timer); } clientReceive(d); });
+      c.on("close", lostHost);
+      c.on("iceStateChanged", s => { if (s === "failed") lostHost(); });
     });
-
-    peer.on("error", err => {
-      statusMsg.textContent = "找不到房間或連線失敗：" + err.type;
-    });
-  };
-
-  function handleHostReceive(conn, data) {
-    if (data.type === "join") {
-      const id = players.length;
-      if (id >= 4) return;
-      const newPlayer = { id, name: data.name || `玩家${id+1}`, color: COLORS[id], isAI: false, peerId: conn.peer };
-      players.push(newPlayer);
-      conn.send({ type: "joined", yourId: id, players });
-      updateLobbyList();
-      broadcast({ type: "lobby", players });
-      statusMsg.textContent = `${newPlayer.name} 已加入！`;
-    } else if (data.type === "command") {
-      executeSendTroops(data.owner, data.fromIds, data.targetId);
-    }
+    p.on("error", e => { clearTimeout(timer); if (!isRunning) statusMsg.textContent = errText(e); });
+  }
+  function lostHost() {
+    if (mode !== "mp-client") return;
+    if (isRunning) { isRunning = false; showResult("與房主斷線", "連線已中斷，請回大廳重新加入。", null); }
+    statusMsg.textContent = "已與房主斷線";
+    $("winner-sub").textContent = "連線已中斷，請回大廳重新加入。";
+    $("btn-again").hidden = true;
   }
 
-  function handleClientReceive(data) {
-    if (data.type === "error") {
-      statusMsg.textContent = data.msg;
+  function clientReceive(d) {
+    if (!d) return;
+    if (d.type === "error") statusMsg.textContent = d.msg;
+    else if (d.type === "joined") {
+      mode = "mp-client"; myId = d.yourId; players = d.players;
+      showRoom(false);
+      statusMsg.textContent = `成功加入！你是${COLOR_NAMES[myId]}，等待房主開始...`;
+    } else if (d.type === "lobby") {
+      players = d.players; updateLobbyList(); if (isRunning) buildScoreboard();
+    } else if (d.type === "start") {
+      players = d.players; nodes = d.nodes; setSimple(!!d.simple); resetMatchState(); beginMatch();
+    } else if (d.type === "state" && isRunning) {
+      lastStateAt = performance.now();
+      d.n.forEach((a, i) => {
+        const n = nodes[i]; if (!n) return;
+        if (n.owner !== a[0]) territoryDirty = true;
+        n.owner = a[0]; n.troops = a[1]; n.level = a[2]; n.shield = a[3];
+      });
+      troops = d.t.map(a => ({ id: a[0], owner: a[1], x: a[2], y: a[3], targetId: a[4], count: a[5], speed: a[6] }));
+      cds = d.c; elapsed = d.e;
+      d.ev.forEach(playEvent);
+      if (d.winner !== null && d.winner !== undefined) { stats = d.s; finish(d.winner); }
+    }
+  }
+  function broadcast(msg) { conns.forEach(c => { if (c.open) try { c.send(msg); } catch {} }); }
+  const r1 = v => Math.round(v * 10) / 10;
+  function broadcastState(winner) {
+    broadcast({
+      type: "state", winner, e: r1(elapsed), c: cds, ev: events, s: winner === null ? 0 : stats,
+      n: nodes.map(n => [n.owner, r1(n.troops), n.level, r1(n.shield)]),
+      t: troops.map(t => [t.id, t.owner, r1(t.x), r1(t.y), t.targetId, t.count, t.speed]),
+    });
+  }
+
+  function hostStart() {
+    if (mode !== "mp-host" || isRunning) return;
+    for (const p of players.filter(p => p.away)) {   // 上一局離開後沒回來的人
+      const c = conns.find(x => x.peer === p.peerId); conns = conns.filter(x => x !== c); if (c) c.close();
+    }
+    players = players.filter(p => !p.isAI);
+    if (fillAI) for (let i = 1; i < 4; i++)
+      if (!players.some(p => p.id === i)) players.push({ id: i, name: AI_NAMES[i], isAI: true });
+    if (players.length < 2) { statusMsg.textContent = "至少要 2 人，等朋友加入或開啟「補滿 4 人」。"; return; }
+    players.sort((a, b) => a.id - b.id);
+    newMatch();
+  }
+
+  // === 開局 ===
+  function newMatch() {
+    setSimple(difficulty === 0);
+    generateMap(); resetMatchState();
+    if (mode === "mp-host") broadcast({ type: "start", players, nodes, simple });
+    beginMatch();
+  }
+  function resetMatchState() {
+    troops = []; events = []; elapsed = 0; suddenDone = false; outSet = new Set(); particles = []; floats = []; beams = []; rings = [];
+    cds = {}; rush = {}; stats = {}; aiTimers = {}; shake = 0; syncTimer = uiTimer = 0;
+    players.forEach(p => {
+      cds[p.id] = SKILL_CD.map(c => c * 0.5); rush[p.id] = 0;
+      stats[p.id] = { cap: 0, kill: 0 }; aiTimers[p.id] = (simple ? EASY.aiWait : 1) + Math.random();
+    });
+    selected.clear(); drag = null; setPaused(false); lastAct = 0; setArmed(-1);
+  }
+  let hintTimers = [], wakeLock = null;
+  async function keepAwake() { try { if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request("screen"); } catch {} }
+  function beginMatch() {
+    lobbyOverlay.classList.add("hidden"); gameoverOverlay.classList.add("hidden");
+    document.documentElement.style.setProperty("--me", COLORS[myId]);
+    $("btn-pause").hidden = mode !== "single"; $("timer").hidden = timeLimit() === Infinity;
+    buildScoreboard(); resizeCanvas(); keepAwake();
+    isRunning = true; lastTime = lastStateAt = performance.now();
+    hintTimers.forEach(clearTimeout); hintTimers = [];
+    if (simple) {
+      toast(`你是${ANIMALS[myId]}${COLOR_NAMES[myId]}，家在左下角`, 3500);
+      ["👆 點一下綠色圈圈，就會派兵過去", mode === "single" ? "全部變成你的顏色就贏了！慢慢來" : "時間到，據點最多的人就贏了！"]
+        .forEach((m, i) => hintTimers.push(setTimeout(() => isRunning && toast(m, 5000), 3800 + i * 6000)));
       return;
     }
-    if (data.type === "joined") {
-      myId = data.yourId;
-      players = data.players;
-      document.getElementById("lobby-main").style.display = "none";
-      document.getElementById("lobby-room").style.display = "block";
-      document.getElementById("display-room-code").textContent = roomCode;
-      document.getElementById("mode-badge").textContent = `（房間 ${roomCode}）`;
-      statusMsg.textContent = `成功加入！你是 ${COLOR_NAMES[myId]}，等待房主開始...`;
-      updateLobbyList();
-    } else if (data.type === "lobby") {
-      players = data.players;
-      updateLobbyList();
-    } else if (data.type === "start") {
-      players = data.players;
-      nodes = data.nodes;
-      troops = [];
-      lobbyOverlay.classList.add("hidden");
-      startLoop();
-    } else if (data.type === "state") {
-      // client 直接套用 host 同步的權威狀態
-      nodes = data.nodes;
-      troops = data.troops;
-      if (data.winner !== null && data.winner !== undefined) {
-        const w = players.find(p => p.id === data.winner);
-        showGameOver(`${w ? w.name : "未知"} 獲勝！`, w && w.id === myId ? "🎉 恭喜你統一了整片戰場！" : "再接再厲，下次一定贏！");
+    toast(`你是${COLOR_NAMES[myId]}，主堡在左下角！`, 2600);
+    if (store.get("tutored", "0") !== "1") {
+      store.set("tutored", "1");
+      ["👆 從主堡拖曳到附近的灰色據點，派兵佔領", "點一下己方據點，再按「升級」可以加快產兵", "技能轉好就會亮起：先按 ☄️ 再點敵方據點"]
+        .forEach((m, i) => hintTimers.push(setTimeout(() => isRunning && toast(m, 4500), 2800 + i * 6500)));
+    }
+  }
+
+  // === 地圖：四個象限鏡射，保證每個角落條件相同 ===
+  function generateMap() {
+    const pick = ["factory", "fort", "tower"].sort(() => Math.random() - 0.5).slice(0, 2);
+    const kinds = simple ? ["normal"] : ["normal", ...pick];
+    let pts;
+    for (let round = 0; round < 200; round++) {
+      pts = [];
+      for (const type of kinds) {
+        for (let k = 0; k < 60; k++) {
+          const r = rad(type), big = rad("hq"), x = 50 + Math.random() * 335, y = 50 + Math.random() * (simple ? 180 : 200);
+          const far = (px, py, pr) => Math.hypot(px - x, py - y) > pr + r + 34;
+          if (far(85, 85, big) && far(WORLD_W / 2, WORLD_H / 2, big) && pts.every(p => far(p.x, p.y, rad(p.type)))) { pts.push({ x, y, type }); break; }
+        }
       }
+      if (pts.length === kinds.length) break;
     }
-  }
-
-  function broadcast(msg) {
-    conns.forEach(c => { if (c.open) c.send(msg); });
-  }
-
-  window.hostStartGame = () => {
-    if (mode !== "mp-host") return;
-    // 未滿 4 人可自動補 AI 讓戰局更熱鬧（若已有 2~3 位真人也可補到 4 人）
-    while (players.length < 4) {
-      const id = players.length;
-      players.push({ id, name: `AI ${COLOR_NAMES[id]}`, color: COLORS[id], isAI: true });
-    }
-    generateMap(players.length);
-    broadcast({ type: "start", players, nodes });
-    lobbyOverlay.classList.add("hidden");
-    startLoop();
-  };
-
-  // === 地圖產生 ===
-  function generateMap(playerCount) {
     nodes = [];
-    troops = [];
-    let id = 0;
-
-    // 4 個角落出生點
-    const starts = [
-      { x: 110, y: 110 },
-      { x: WORLD_W - 110, y: WORLD_H - 110 },
-      { x: WORLD_W - 110, y: 110 },
-      { x: 110, y: WORLD_H - 110 },
-    ];
-    for (let i = 0; i < playerCount; i++) {
-      nodes.push({
-        id: id++,
-        x: starts[i].x,
-        y: starts[i].y,
-        radius: 34,
-        owner: i,
-        troops: 25,
-        maxTroops: 120,
-        prodRate: 2.2,
-        isTower: true
-      });
-    }
-
-    // 中央高價值能量塔
-    nodes.push({
-      id: id++,
-      x: WORLD_W / 2,
-      y: WORLD_H / 2,
-      radius: 38,
-      owner: -1,
-      troops: 20,
-      maxTroops: 150,
-      prodRate: 3.0,
-      isTower: true
+    const add = (x, y, type, owner, count, home = -1) =>
+      nodes.push({ id: nodes.length, x: Math.round(x), y: Math.round(y), type, owner, home, troops: count, level: 1, shield: 0, shot: 0 });
+    const corners = [[0, 0], [1, 1], [1, 0], [0, 1]];
+    const mir = (p, c) => [c[0] ? WORLD_W - p.x : p.x, c[1] ? WORLD_H - p.y : p.y];
+    corners.forEach((c, i) => {
+      const [x, y] = mir({ x: 85, y: 85 }, c), pl = players[i];
+      if (pl) add(x, y, "hq", pl.id, simple && pl.isAI ? 12 : 25, pl.id); else add(x, y, "normal", -1, simple ? 8 : 14);
     });
-
-    // 對稱隨機中立據點
-    const targetNeutral = 12;
-    let attempts = 0;
-    while (nodes.length < playerCount + 1 + targetNeutral && attempts < 500) {
-      attempts++;
-      const x = 140 + Math.random() * (WORLD_W - 280);
-      const y = 90 + Math.random() * (WORLD_H - 180);
-      const r = 22 + Math.random() * 8;
-      if (nodes.every(n => Math.hypot(n.x - x, n.y - y) > n.radius + r + 48)) {
-        nodes.push({
-          id: id++,
-          x, y,
-          radius: r,
-          owner: -1,
-          troops: Math.floor(6 + Math.random() * 14),
-          maxTroops: 80,
-          prodRate: r > 26 ? 1.5 : 1.1,
-          isTower: false
-        });
-      }
-    }
+    add(WORLD_W / 2, WORLD_H / 2, "crystal", -1, simple ? 18 : 28);
+    pts.forEach(p => { const c = simple ? 6 : 7 + Math.floor(Math.random() * 8); corners.forEach(k => add(...mir(p, k), p.type, -1, c)); });
   }
 
-  // === 派兵指令 ===
-  function executeSendTroops(owner, fromIds, targetId) {
-    const target = nodes.find(n => n.id === targetId);
-    if (!target) return;
-    fromIds.forEach(fid => {
-      if (fid === targetId) return;
-      const src = nodes.find(n => n.id === fid);
-      if (!src || src.owner !== owner || src.troops < 2) return;
-      const sendCount = Math.floor(src.troops * 0.5);
-      if (sendCount < 1) return;
-      src.troops -= sendCount;
-      troops.push({
-        id: nextTroopId++,
-        owner,
-        x: src.x,
-        y: src.y,
-        targetId,
-        count: sendCount,
-        speed: 175
-      });
+  // === 指令（單機 / 房主端執行） ===
+  function sendTroops(owner, from, to, r) {
+    const target = nodeById(to);
+    if (!target || !(r > 0)) return;
+    r = Math.min(r, 1);
+    let sent = false;
+    new Set(from).forEach(fid => {
+      const src = nodeById(fid);
+      if (!src || fid === to || src.owner !== owner) return;
+      const count = Math.floor(src.troops * r);
+      if (count < 1) return;
+      src.troops -= count; sent = true;
+      const d = Math.hypot(target.x - src.x, target.y - src.y), sr = rad(src.type);
+      troops.push({ id: nextTroopId++, owner, x: src.x + (target.x - src.x) / d * sr, y: src.y + (target.y - src.y) / d * sr, targetId: to, count, speed: TROOP_SPEED });
     });
+    if (sent) emit("send", owner);
+  }
+  function upgrade(owner, id) {
+    const n = nodeById(id);
+    if (!n || n.owner !== owner || n.level >= MAX_LEVEL || n.troops < UP_COST[n.level]) return;
+    n.troops -= UP_COST[n.level]; n.level++;
+    emit("up", id, owner);
+  }
+  function castSkill(owner, k, id) {
+    if (!cds[owner] || !(cds[owner][k] <= 0) || outSet.has(owner)) return;
+    const n = nodeById(id);
+    if (k === 0) {
+      if (!n || n.owner === owner) return;
+      const lost = Math.min(n.troops, (8 + n.troops * 0.4) / (n.shield > 0 ? 3 : 1));
+      n.troops -= lost; stats[owner].kill += lost;
+      for (const t of troops) if (t.owner !== owner && Math.hypot(t.x - n.x, t.y - n.y) < 95) {
+        const c = Math.ceil(t.count / 2); t.count -= c; stats[owner].kill += c;
+      }
+      troops = troops.filter(t => t.count > 0);
+      emit("meteor", id, Math.round(lost), owner);
+    } else if (k === 1) {
+      if (!n || n.owner !== owner) return;
+      n.shield = 8; emit("shield", id, owner);
+    } else if (k === 2) { rush[owner] = 7; emit("rush", owner); }
+    else return;
+    cds[owner][k] = SKILL_CD[k];
+  }
+  function emit(...ev) { if (mode === "mp-host") events.push(ev); playEvent(ev); }
+
+  // 玩家端統一入口
+  function act(type, a) {
+    if (mode === "mp-client") { if (hostConn && hostConn.open) hostConn.send({ type, ...a }); }
+    else if (type === "send") sendTroops(myId, a.from, a.to, a.ratio);
+    else if (type === "up") upgrade(myId, a.id);
+    else castSkill(myId, a.k, a.id);
   }
 
-  function requestSendTroops(fromIds, targetId) {
-    if (mode === "mp-client") {
-      if (hostConn && hostConn.open) {
-        hostConn.send({ type: "command", owner: myId, fromIds, targetId });
-      }
-    } else {
-      executeSendTroops(myId, fromIds, targetId);
+  // 輕鬆模式：自動算好要從哪些據點、派多少兵
+  function planFor(t) {
+    if (t.owner === myId || safeHome(t)) return null;
+    const src = nodes.filter(n => n.owner === myId).sort((a, b) => Math.hypot(a.x - t.x, a.y - t.y) - Math.hypot(b.x - t.x, b.y - t.y));
+    if (!src.length) return null;
+    const d = Math.hypot(src[0].x - t.x, src[0].y - t.y), grow = t.owner >= 0 ? prodOf(t) * d / TROOP_SPEED : 0;
+    const coming = troops.reduce((s, x) => s + (x.owner === myId && x.targetId === t.id ? x.count : 0), 0);
+    const need = Math.ceil(t.troops + grow + 3 - coming), from = [];
+    let sum = 0;
+    for (const n of src) { if (need <= 0 || sum >= need) break; if (n.troops < 3) continue; from.push(n.id); sum += Math.floor(n.troops * 0.9); }
+    return { id: t.id, from, need, sum, coming: need <= 0, ok: need > 0 && sum >= need, cost: need + d * 0.05, ratio: Math.min(0.95, 0.9 * (need + from.length) / (sum || 1)) };
+  }
+  function bestPlan() { return nodes.map(planFor).filter(p => p && p.ok).sort((a, b) => a.cost - b.cost)[0]; }
+  function autoSend(t) {
+    const p = planFor(t);
+    if (!p) return toast("🏠 這是別人的家，攻不下來喔");
+    if (p.coming) return toast("部隊已經在路上囉！", 1500);
+    if (!p.ok) return toast(`兵還不夠，再等一下下（還差 ${p.need - p.sum}）`);
+    act("send", { from: p.from, to: p.id, ratio: p.ratio }); lastAct = elapsed;
+  }
+  function setPaused(v) { paused = v; $("btn-pause").textContent = v ? "▶️" : "⏸️"; }
+
+  // === 模擬 ===
+  function moveTroops(dt) {
+    for (const t of troops) {
+      const g = nodeById(t.targetId), dx = g.x - t.x, dy = g.y - t.y, d = Math.hypot(dx, dy) || 1;
+      const step = Math.min(d, t.speed * dt);
+      t.x += dx / d * step; t.y += dy / d * step;
     }
   }
+  function simulate(dt) {
+    elapsed += dt;
+    if (!simple && !suddenDone && elapsed >= SUDDEN_AT) { suddenDone = true; emit("sudden"); }
 
-  // === 遊戲主迴圈 ===
-  function startLoop() {
-    isRunning = true;
-    lastTime = performance.now();
-    requestAnimationFrame(loop);
-  }
-
-  function loop(now) {
-    if (!isRunning) return;
-    const dt = Math.min((now - lastTime) / 1000, 0.05);
-    lastTime = now;
-
-    if (mode !== "mp-client") {
-      updateSimulation(dt);
-    }
-    render();
-    updateScoreboard();
-
-    requestAnimationFrame(loop);
-  }
-
-  function updateSimulation(dt) {
-    // 1. 據點產兵
-    nodes.forEach(n => {
-      if (n.owner !== -1 && n.troops < n.maxTroops) {
-        n.troops = Math.min(n.maxTroops, n.troops + n.prodRate * dt);
-      }
-    });
-
-    // 2. 軍隊移動與抵達判定
-    for (let i = troops.length - 1; i >= 0; i--) {
-      const tr = troops[i];
-      const target = nodes.find(n => n.id === tr.targetId);
-      if (!target) { troops.splice(i, 1); continue; }
-      const dx = target.x - tr.x;
-      const dy = target.y - tr.y;
-      const dist = Math.hypot(dx, dy);
-      if (dist <= target.radius + 6) {
-        // 抵達
-        if (target.owner === tr.owner) {
-          target.troops += tr.count;
-        } else {
-          target.troops -= tr.count;
-          if (target.troops < 0) {
-            target.owner = tr.owner;
-            target.troops = Math.abs(target.troops);
+    for (const n of nodes) {
+      if (n.shield > 0) n.shield = Math.max(0, n.shield - dt);
+      if (n.owner < 0) continue;
+      const cap = capOf(n);
+      if (n.troops < cap) n.troops = Math.min(cap, n.troops + prodOf(n) * dt);
+      if (n.type === "tower") {
+        n.shot -= dt;
+        if (n.shot <= 0) {
+          let best = null, bd = TYPES.tower.range;
+          for (const t of troops) if (t.owner !== n.owner) { const d = Math.hypot(t.x - n.x, t.y - n.y); if (d < bd) { bd = d; best = t; } }
+          if (best) {
+            const dmg = Math.min(best.count, 1 + n.level);
+            best.count -= dmg; stats[n.owner].kill += dmg; n.shot = 0.8;
+            emit("shot", n.id, Math.round(best.x), Math.round(best.y));
           }
         }
-        troops.splice(i, 1);
-      } else {
-        tr.x += (dx / dist) * tr.speed * dt;
-        tr.y += (dy / dist) * tr.speed * dt;
       }
     }
-
-    // 3. AI 決策
-    aiTimer += dt;
-    if (aiTimer >= 1.2) {
-      aiTimer = 0;
-      players.filter(p => p.isAI).forEach(ai => runAI(ai.id));
+    for (const p of players) {
+      rush[p.id] = Math.max(0, rush[p.id] - dt);
+      const fast = nodes.some(n => n.type === "crystal" && n.owner === p.id) ? 2 : 1;
+      cds[p.id] = cds[p.id].map(c => Math.max(0, c - dt * fast));
     }
 
-    // 4. 勝負判定
-    const aliveOwners = new Set();
-    nodes.forEach(n => { if (n.owner !== -1) aliveOwners.add(n.owner); });
-    troops.forEach(t => aliveOwners.add(t.owner));
+    for (const t of troops) t.speed = TROOP_SPEED * (rush[t.owner] > 0 ? 2 : 1);
+    moveTroops(dt);
+
+    // 野外遭遇戰
+    for (let i = 0; i < troops.length; i++) for (let j = i + 1; j < troops.length; j++) {
+      const a = troops[i], b = troops[j];
+      if (a.owner === b.owner || a.count <= 0 || b.count <= 0 || Math.hypot(a.x - b.x, a.y - b.y) > 24) continue;
+      const k = Math.min(a.count, b.count);
+      a.count -= k; b.count -= k; stats[a.owner].kill += k; stats[b.owner].kill += k;
+      emit("clash", Math.round((a.x + b.x) / 2), Math.round((a.y + b.y) / 2), k);
+    }
+    // 抵達
+    for (const t of troops) {
+      if (t.count <= 0) continue;
+      const n = nodeById(t.targetId);
+      if (Math.hypot(n.x - t.x, n.y - t.y) > rad(n.type) + 4) continue;
+      if (n.owner === t.owner) n.troops += t.count;
+      else if (safeHome(n)) { n.troops = Math.max(1, n.troops - t.count); emit("hit", n.id, t.owner); }
+      else {
+        const def = defOf(n), before = n.troops, old = n.owner;
+        n.troops -= t.count / def;
+        stats[t.owner].kill += Math.min(before, t.count / def);
+        if (old >= 0) stats[old].kill += Math.min(t.count, before * def);
+        if (n.troops < 0) {
+          n.troops = -n.troops * def; n.owner = t.owner; n.shield = 0; n.level = Math.max(1, n.level - 1);
+          stats[t.owner].cap++; emit("cap", n.id, t.owner, old);
+        } else emit("hit", n.id, t.owner);
+      }
+      t.count = 0;
+    }
+    troops = troops.filter(t => t.count > 0);
+
+    for (const p of players) if (p.isAI && !outSet.has(p.id)) {
+      aiTimers[p.id] -= dt;
+      if (aiTimers[p.id] <= 0) { aiTimers[p.id] = DIFF[difficulty].tick / (simple ? aiTired() : 1) * (0.8 + Math.random() * 0.4); runAI(p.id); }
+    }
+
+    // 勝負
+    const alive = new Set(troops.map(t => t.owner));
+    nodes.forEach(n => { if (n.owner >= 0) alive.add(n.owner); });
+    for (const p of players) if (!alive.has(p.id) && !outSet.has(p.id)) { outSet.add(p.id); emit("out", p.id); }
     let winner = null;
-    if (aliveOwners.size === 1) {
-      winner = [...aliveOwners][0];
-    }
+    const humanAlive = players.some(p => !p.isAI && alive.has(p.id));
+    if (alive.size === 1) winner = [...alive][0];
+    else if (elapsed >= timeLimit() || !humanAlive) winner = ranking()[0].id;
 
-    // 5. Host 同步給 Clients（約 20fps）
     if (mode === "mp-host") {
       syncTimer += dt;
-      if (syncTimer >= 0.05 || winner !== null) {
-        syncTimer = 0;
-        broadcast({ type: "state", nodes, troops, winner });
+      if (syncTimer >= 0.066 || winner !== null) { syncTimer = 0; broadcastState(winner); events = []; }
+    }
+    if (winner !== null) finish(winner);
+  }
+  function tally(id) {
+    let land = 0, total = 0;
+    for (const n of nodes) if (n.owner === id) { land++; total += Math.floor(n.troops); }
+    for (const t of troops) if (t.owner === id) total += t.count;
+    return { land, total };
+  }
+  const ranking = () => players.map(p => ({ id: p.id, ...tally(p.id) })).sort((a, b) => b.land - a.land || b.total - a.total);
+
+  // === AI ===
+  function runAI(id) {
+    const D = DIFF[difficulty], mine = nodes.filter(n => n.owner === id);
+    if (!mine.length) return;
+    const threat = n => troops.reduce((s, t) => s + (t.targetId === n.id && t.owner !== n.owner ? t.count : 0), 0) / defOf(n);
+    const enroute = n => troops.reduce((s, t) => s + (t.targetId === n.id && t.owner === id ? t.count : 0), 0);
+    const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+    if (D.skills) {
+      const danger = mine.filter(n => threat(n) > n.troops + enroute(n)).sort((a, b) => b.troops - a.troops)[0];
+      if (danger && danger.troops > 5) castSkill(id, 1, danger.id);
+      const fat = nodes.filter(n => n.owner >= 0 && n.owner !== id && n.troops > 28 && n.shield <= 0).sort((a, b) => b.troops - a.troops)[0];
+      if (fat && Math.random() < 0.35) castSkill(id, 0, fat.id);
+      if (troops.filter(t => t.owner === id).length >= 3) castSkill(id, 2);
+    }
+    if (D.defend) {
+      const need = mine.find(n => threat(n) > n.troops + enroute(n));
+      if (need) {
+        const helper = mine.filter(n => n !== need && n.troops > 14 && !threat(n)).sort((a, b) => dist(a, need) - dist(b, need))[0];
+        if (helper) { sendTroops(id, [helper.id], need.id, 0.6); return; }
       }
     }
 
-    if (winner !== null) {
-      const w = players.find(p => p.id === winner);
-      showGameOver(`${w ? w.name : "未知"} 獲勝！`, w && w.id === myId ? "🎉 恭喜你統一了整片戰場！" : "再接再厲，下次一定贏！");
+    const free = mine.filter(n => n.troops >= 8 && threat(n) < n.troops * 0.6);
+    const plans = [];
+    for (const t of nodes) {
+      if (t.owner === id || safeHome(t) || (simple && t.owner >= 0 && !isBot(t.owner) && elapsed < EASY.peace)) continue;
+      const src = [...free].sort((a, b) => dist(a, t) - dist(b, t));
+      if (!src.length) break;
+      const travel = dist(src[0], t) / TROOP_SPEED;
+      const need = ((t.troops + (t.owner >= 0 ? prodOf(t) * travel : 0)) * defOf(t) + 2) * D.margin - enroute(t);
+      if (need <= 0) continue;
+      let sum = 0; const use = [];
+      for (const s of src.slice(0, D.sources)) { use.push(s.id); sum += Math.floor(s.troops * 0.7); if (sum >= need) break; }
+      if (sum >= need) plans.push({ t, use, score: TYPES[t.type].value * (t.owner >= 0 ? 1.1 : 1) / (need + dist(src[0], t) * 0.09 + 4) });
+    }
+    plans.sort((a, b) => b.score - a.score);
+    const up = mine.filter(n => !simple && n.level < MAX_LEVEL && n.troops > UP_COST[n.level] + 14 && !threat(n)).sort((a, b) => TYPES[b.type].prod - TYPES[a.type].prod)[0];
+    if (up && (!plans.length || Math.random() < 0.25)) return upgrade(id, up.id);
+    if (plans.length) {
+      const p = plans[Math.floor(Math.random() * Math.min(D.pick, plans.length))];
+      return sendTroops(id, p.use, p.t.id, 0.7);
+    }
+    // 兵滿了卻打不動：往離敵人最近的己方據點集結
+    const full = mine.find(n => n.troops >= capOf(n) * 0.9);
+    if (full && mine.length > 1) {
+      const foesN = nodes.filter(n => n.owner !== id), front = n => Math.min(...foesN.map(f => dist(n, f)));
+      const to = mine.filter(n => n !== full).sort((a, b) => front(a) - front(b))[0];
+      if (to.troops < capOf(to) * 1.5) sendTroops(id, [full.id], to.id, 0.5);
     }
   }
 
-  function runAI(aiId) {
-    const myNodes = nodes.filter(n => n.owner === aiId && n.troops >= 12);
-    if (myNodes.length === 0) return;
-    // 挑一個兵最多的據點攻擊最弱的非己方鄰近據點
-    myNodes.sort((a, b) => b.troops - a.troops);
-    const src = myNodes[0];
-    const enemies = nodes.filter(n => n.owner !== aiId);
-    if (enemies.length === 0) return;
-    enemies.sort((a, b) => {
-      const scoreA = a.troops + Math.hypot(a.x - src.x, a.y - src.y) * 0.04;
-      const scoreB = b.troops + Math.hypot(b.x - src.x, b.y - src.y) * 0.04;
-      return scoreA - scoreB;
-    });
-    const target = enemies[0];
-    if (src.troops * 0.5 > target.troops * 0.6 || src.troops > 40) {
-      executeSendTroops(aiId, [src.id], target.id);
+  // === 特效 ===
+  let particles = [], floats = [], beams = [], rings = [], shake = 0;
+  function burst(x, y, color, n, sp = 90) {
+    for (let i = 0; i < n && particles.length < 260; i++) {
+      const a = Math.random() * 6.283, v = sp * (0.3 + Math.random());
+      particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.7, color });
+    }
+  }
+  const float = (x, y, text, color) => floats.push({ x, y, text, color, life: 1.2 });
+  function playEvent(ev) {
+    const [k, a, b, c] = ev, n = nodes[a];
+    if (k === "send") { if (a === myId) { sfx.send(); buzz(8); } }
+    else if (k === "cap") {
+      territoryDirty = true;
+      burst(n.x, n.y, COLORS[b], 26, 130); rings.push({ x: n.x, y: n.y, r: rad(n.type), color: COLORS[b], life: 0.6 });
+      if (b === myId) { sfx.cap(); buzz(25); float(n.x, n.y, "佔領！", COLORS[b]); if (n.type === "crystal") toast(simple ? "💎 太棒了，拿到中間的大據點！" : "💎 奪下水晶！技能冷卻快一倍"); }
+      else if (c === myId) { sfx.lose(); buzz([40, 40, 40]); float(n.x, n.y, "失守", "#fda4af"); selected.delete(a); }
+    }
+    else if (k === "hit") burst(n.x, n.y, COLORS[b], 9);
+    else if (k === "shot") beams.push({ x1: n.x, y1: n.y, x2: b, y2: c, color: COLORS[n.owner] || "#fff", life: 0.18 });
+    else if (k === "clash") { burst(a, b, "#fde68a", 12); float(a, b, "-" + c, "#fde68a"); }
+    else if (k === "up") { rings.push({ x: n.x, y: n.y, r: rad(n.type), color: "#fff", life: 0.6 }); if (b === myId) { sfx.up(); buzz(20); float(n.x, n.y, "升級！", "#fff"); } }
+    else if (k === "meteor") {
+      burst(n.x, n.y, "#fb923c", 40, 190); rings.push({ x: n.x, y: n.y, r: 30, color: "#fb923c", life: 0.7, big: true });
+      float(n.x, n.y, "☄️ -" + b, "#fdba74"); sfx.boom(); if (n.owner === myId || c === myId) { shake = 0.4; buzz(60); }
+    }
+    else if (k === "shield") { rings.push({ x: n.x, y: n.y, r: rad(n.type), color: "#a5f3fc", life: 0.6 }); if (b === myId) sfx.shield(); }
+    else if (k === "rush") { if (a === myId) { sfx.rush(); toast("⚡ 急行軍！7 秒內全軍加速", 1500); } }
+    else if (k === "sudden") { toast("🔥 決戰時刻！全場產兵加倍", 3000); sfx.up(); }
+    else if (k === "out") {
+      outSet.add(a); const p = playerById(a);
+      if (a === myId) { toast("你的領土全數淪陷，觀戰中...", 4000); selected.clear(); }
+      else if (p) toast(`💀 ${p.name} 被淘汰了`);
     }
   }
 
-  function showGameOver(title, sub) {
+  // === 結算 ===
+  function finish(winner) {
     if (!isRunning) return;
     isRunning = false;
-    document.getElementById("winner-title").textContent = title;
-    document.getElementById("winner-sub").textContent = sub;
+    const w = playerById(winner), win = winner === myId;
+    let sub = win ? "🎉 恭喜你稱霸戰場！" : "再接再厲，下次一定贏！";
+    if (simple && !win) sub = "玩得很棒！再來一次吧！";
+    if (mode === "single") {
+      const streak = win ? +store.get("streak", 0) + 1 : 0;
+      store.set("streak", streak);
+      if (streak > 1) sub += ` 目前 ${streak} 連勝`;
+    }
+    setTimeout(win ? sfx.win : sfx.over, 150);
+    showResult(`${w ? w.name : "未知"} 獲勝！`, sub, winner);
+  }
+  function showResult(title, sub, winner) {
+    hintTimers.forEach(clearTimeout); drag = null; selected.clear(); setArmed(-1);
+    if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+    $("winner-title").textContent = title; $("winner-sub").textContent = sub;
+    const rk = ranking().sort((a, b) => (b.id === winner) - (a.id === winner));
+    $("result-list").innerHTML = rk.map(r => {
+      const s = stats[r.id] || { cap: 0, kill: 0 };
+      return `<div class="player-item"><span><span class="dot" style="background:${COLORS[r.id]};margin-right:6px;"></span>${escapeHtml(playerById(r.id).name)}</span><small>據點 ${r.land}・佔領 ${s.cap} 次・殲敵 ${Math.round(s.kill)}</small></div>`;
+    }).join("");
+    $("btn-again").hidden = false; $("btn-again").disabled = mode === "mp-client";
+    $("btn-again").textContent = mode === "mp-client" ? "等待房主開新局..." : "再來一局";
     gameoverOverlay.classList.remove("hidden");
   }
 
+  // === 領土上色（只有易主或畫面改變時才重算） ===
+  let territoryDirty = true;
+  const terr = document.createElement("canvas"), tctx = terr.getContext("2d");
+  const RGB = COLORS.map(c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)));
+  function paintTerritory() {
+    territoryDirty = false;
+    const cell = 4, w = (portrait ? WORLD_H : WORLD_W) / cell, h = (portrait ? WORLD_W : WORLD_H) / cell;
+    terr.width = w; terr.height = h;
+    const own = new Int8Array(w * h), img = tctx.createImageData(w, h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const p = viewToWorld((x + 0.5) * cell, (y + 0.5) * cell);
+      let bd = 1e9, o = -1;
+      for (const n of nodes) { const d = Math.hypot(n.x - p.x, n.y - p.y) - rad(n.type); if (d < bd) { bd = d; o = n.owner; } }
+      own[y * w + x] = o;
+    }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x, o = own[i]; if (o < 0) continue;
+      const edge = (x && own[i - 1] !== o) || (x < w - 1 && own[i + 1] !== o) || (y && own[i - w] !== o) || (y < h - 1 && own[i + w] !== o);
+      img.data.set([...RGB[o], edge ? 150 : simple ? 75 : 38], i * 4);
+    }
+    tctx.putImageData(img, 0, 0);
+  }
+
   // === 渲染 ===
-  function render() {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const FONT = '"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif';
+  function text(s, x, y, size, color, bold = true, outline = false) {
+    ctx.font = `${bold ? "bold " : ""}${size}px ${FONT}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    if (outline) { ctx.lineWidth = 4; ctx.strokeStyle = "#0f172a"; ctx.lineJoin = "round"; ctx.strokeText(s, x, y); }
+    ctx.fillStyle = color; ctx.fillText(s, x, y);
+  }
+  function circle(x, y, r, fill, stroke, lw) {
+    ctx.beginPath(); ctx.arc(x, y, Math.max(0, r), 0, 6.2832);
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); }
+  }
+  function render(now, dt) {
+    if (territoryDirty) paintTerritory();
+    const s = scale, vw = (portrait ? WORLD_H : WORLD_W) * s, vh = (portrait ? WORLD_W : WORLD_H) * s;
+    ctx.clearRect(0, 0, cw, ch);
     ctx.save();
-    ctx.translate(offsetX, offsetY);
-    ctx.scale(scale, scale);
+    if (shake > 0) { shake -= dt; ctx.translate((Math.random() - 0.5) * 14 * shake, (Math.random() - 0.5) * 14 * shake); }
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(terr, offX, offY, vw, vh);
+    ctx.strokeStyle = "rgba(148,163,184,.25)"; ctx.lineWidth = 1; ctx.strokeRect(offX + .5, offY + .5, vw - 1, vh - 1);
 
-    // 網格背景
-    ctx.strokeStyle = "rgba(51, 65, 85, 0.25)";
-    ctx.lineWidth = 1;
-    for (let x = 0; x <= WORLD_W; x += 50) {
-      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, WORLD_H); ctx.stroke();
-    }
-    for (let y = 0; y <= WORLD_H; y += 50) {
-      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(WORLD_W, y); ctx.stroke();
+    // 箭塔射程
+    for (const n of nodes) if (n.type === "tower" && n.owner >= 0) {
+      const [x, y] = toScreen(n.x, n.y);
+      ctx.globalAlpha = 0.35; ctx.setLineDash([3, 5]); circle(x, y, TYPES.tower.range * s, null, COLORS[n.owner], 1); ctx.setLineDash([]); ctx.globalAlpha = 1;
     }
 
-    // 拖曳連線預覽
-    if (isDragging && selectedNodes.size > 0) {
-      ctx.strokeStyle = COLORS[myId];
-      ctx.lineWidth = 3;
-      ctx.setLineDash([8, 6]);
-      selectedNodes.forEach(nid => {
-        const n = nodes.find(node => node.id === nid);
-        if (!n) return;
-        ctx.beginPath();
-        ctx.moveTo(n.x, n.y);
-        ctx.lineTo(pointerPos.x, pointerPos.y);
-        ctx.stroke();
-      });
+    // 出兵預覽
+    const hover = nodes[hoverId];
+    if (drag && drag.moved && selected.size) {
+      const [px, py] = hover ? toScreen(hover.x, hover.y) : toScreen(pointer.x, pointer.y);
+      ctx.strokeStyle = COLORS[myId]; ctx.lineWidth = 3; ctx.setLineDash([9, 7]); ctx.lineDashOffset = -now / 25;
+      selected.forEach(id => { if (id === hoverId) return; const [x, y] = toScreen(nodes[id].x, nodes[id].y); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(px, py); ctx.stroke(); });
       ctx.setLineDash([]);
     }
 
-    // 據點 Nodes
-    nodes.forEach(n => {
-      const color = n.owner === -1 ? NEUTRAL_COLOR : COLORS[n.owner];
-      const isSelected = selectedNodes.has(n.id);
-
-      // 光暈
-      if (isSelected) {
-        ctx.beginPath();
-        ctx.arc(n.x, n.y, n.radius + 9, 0, Math.PI * 2);
-        ctx.strokeStyle = "#fff";
-        ctx.lineWidth = 3;
-        ctx.stroke();
+    // 據點
+    const attacked = new Set();
+    for (const t of troops) if (t.owner !== myId && nodes[t.targetId].owner === myId) attacked.add(t.targetId);
+    const hint = simple && isRunning && elapsed - lastAct > 4 ? bestPlan() : null;
+    for (const n of nodes) {
+      const T = TYPES[n.type], [x, y] = toScreen(n.x, n.y), r = rad(n.type) * s, color = n.owner < 0 ? NEUTRAL_COLOR : COLORS[n.owner];
+      if (n.owner === myId) circle(x, y, r + 5 + Math.sin(now / 350) * 1.2, null, "rgba(255,255,255,.35)", 1.5);
+      if (attacked.has(n.id)) { ctx.globalAlpha = 0.5 + 0.5 * Math.sin(now / 90); circle(x, y, r + 8, null, "#fb7185", 3); ctx.globalAlpha = 1; }
+      if (armed === 0 && n.owner !== myId || armed === 1 && n.owner === myId) { ctx.setLineDash([5, 4]); circle(x, y, r + 8, null, armed ? "#a5f3fc" : "#fb923c", 3); ctx.setLineDash([]); }
+      if (simple && isRunning && (planFor(n) || {}).ok) circle(x, y, r + 7 + Math.sin(now / 250) * 2, null, "#86efac", 5);
+      if (selected.has(n.id)) circle(x, y, r + 6, null, "#fff", 3);
+      circle(x, y, r, "#0f172a");
+      ctx.globalAlpha = 0.32; circle(x, y, r - 1, color); ctx.globalAlpha = 1;
+      // 外圈 = 兵力 / 上限
+      circle(x, y, r, null, "rgba(148,163,184,.25)", 4);
+      ctx.beginPath(); ctx.arc(x, y, r, -1.5708, -1.5708 + 6.2832 * Math.min(1, n.owner < 0 ? 1 : n.troops / capOf(n)));
+      ctx.strokeStyle = color; ctx.lineWidth = 4; ctx.stroke();
+      if (n.shield > 0) { ctx.globalAlpha = Math.min(1, n.shield / 2); circle(x, y, r + 5, "rgba(165,243,252,.18)", "#a5f3fc", 3); ctx.globalAlpha = 1; }
+      if (simple) {                      // 用動物分陣營，不必只靠顏色辨認
+        const ic = n.owner >= 0 ? ANIMALS[n.owner] : n.type === "crystal" ? "💎" : "";
+        text(Math.floor(n.troops), x, y + (ic ? r * 0.36 : 0), Math.max(20, 38 * s), "#fff", true, true);
+        if (ic) text(ic, x, y - r * 0.42, Math.max(16, 32 * s), "#fff", false);
+      } else {
+        text(Math.floor(n.troops), x, y + (T.icon ? r * 0.3 : 0), Math.max(13, 23 * s), "#f8fafc");
+        if (T.icon) text(T.icon, x, y - r * 0.48, Math.max(10, 17 * s), n.type === "hq" ? color : "#fff", false);
       }
+      for (let i = 1; i < n.level; i++) circle(x + (i - n.level / 2) * 9, y + r * 0.72, 3, "#fff");
+    }
 
-      // 主體
-      ctx.beginPath();
-      ctx.arc(n.x, n.y, n.radius, 0, Math.PI * 2);
-      ctx.fillStyle = "#0f172a";
-      ctx.fill();
-      ctx.lineWidth = n.isTower ? 5 : 3;
-      ctx.strokeStyle = color;
-      ctx.stroke();
+    // 部隊
+    for (const t of troops) {
+      const [x, y] = toScreen(t.x, t.y), g = nodes[t.targetId], [gx, gy] = toScreen(g.x, g.y);
+      const r = Math.max(9, (11 + Math.min(11, Math.sqrt(t.count) * 1.3)) * s * (simple ? 1.45 : 1)), a = Math.atan2(gy - y, gx - x);
+      if (t.speed > TROOP_SPEED) { ctx.globalAlpha = 0.4; ctx.strokeStyle = COLORS[t.owner]; ctx.lineWidth = r; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - Math.cos(a) * r * 2.2, y - Math.sin(a) * r * 2.2); ctx.stroke(); ctx.lineCap = "butt"; ctx.globalAlpha = 1; }
+      ctx.beginPath(); ctx.moveTo(x + Math.cos(a) * r * 1.55, y + Math.sin(a) * r * 1.55); ctx.arc(x, y, r, a + 0.75, a - 0.75 + 6.2832); ctx.closePath();
+      ctx.fillStyle = COLORS[t.owner]; ctx.fill(); ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 1.5; ctx.stroke();
+      text(t.count, x, y, Math.max(10, r * 0.95), "#0f172a");
+    }
 
-      // 內圈填色
-      ctx.beginPath();
-      ctx.arc(n.x, n.y, n.radius - 6, 0, Math.PI * 2);
-      ctx.fillStyle = color;
-      ctx.globalAlpha = 0.28;
-      ctx.fill();
-      ctx.globalAlpha = 1;
+    if (hint) { const n = nodes[hint.id], [x, y] = toScreen(n.x, n.y); text("👆", x, y + rad(n.type) * s + 20 + Math.sin(now / 180) * 5, 34, "#fff", false); }
 
-      // 兵力數字
-      ctx.fillStyle = "#f8fafc";
-      ctx.font = `bold ${n.isTower ? 18 : 15}px sans-serif`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(Math.floor(n.troops), n.x, n.y);
+    // 特效
+    for (const b of beams) { b.life -= dt; const p = toScreen(b.x1, b.y1), q = toScreen(b.x2, b.y2); ctx.strokeStyle = b.color; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(...p); ctx.lineTo(...q); ctx.stroke(); }
+    for (const g of rings) { g.life -= dt; const [x, y] = toScreen(g.x, g.y); ctx.globalAlpha = Math.max(0, g.life / 0.7); circle(x, y, (g.r + (0.7 - g.life) * (g.big ? 140 : 70)) * s, null, g.color, 4); }
+    for (const p of particles) { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; const [x, y] = toScreen(p.x, p.y); ctx.globalAlpha = Math.max(0, p.life / 0.7); circle(x, y, 2.6, p.color); }
+    for (const f of floats) { f.life -= dt; const [x, y] = toScreen(f.x, f.y); ctx.globalAlpha = Math.max(0, Math.min(1, f.life * 1.6)); text(f.text, x, y - 26 - (1.2 - f.life) * 26, 15, f.color, true, true); }
+    ctx.globalAlpha = 1;
+    const live = o => o.life > 0;
+    beams = beams.filter(live); rings = rings.filter(live); particles = particles.filter(live); floats = floats.filter(live);
 
-      if (n.isTower) {
-        ctx.font = "11px sans-serif";
-        ctx.fillStyle = color;
-        ctx.fillText("★", n.x, n.y - n.radius + 11);
-      }
-    });
-
-    // 移動中的軍隊
-    troops.forEach(tr => {
-      const color = COLORS[tr.owner];
-      ctx.beginPath();
-      ctx.arc(tr.x, tr.y, 12, 0, Math.PI * 2);
-      ctx.fillStyle = color;
-      ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = "#0f172a";
-      ctx.stroke();
-
-      ctx.fillStyle = "#0f172a";
-      ctx.font = "bold 11px sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(tr.count, tr.x, tr.y);
-    });
-
+    // 目標預測：畫在目標上方，不會被手指蓋住
+    if (!simple && drag && drag.moved && hover && [...selected].some(id => id !== hoverId)) {
+      let sum = 0; selected.forEach(id => { if (id !== hoverId) sum += Math.floor(nodes[id].troops * ratio); });
+      const [x, y] = toScreen(hover.x, hover.y), need = Math.floor(hover.troops * defOf(hover)) + 1, mine = hover.owner === myId, ok = mine || sum >= need;
+      circle(x, y, rad(hover.type) * s + 9, null, ok ? "#4ade80" : "#fb923c", 3);
+      const ty = y - rad(hover.type) * s - 42;
+      text(mine ? `增援 +${sum}` : ok ? `${sum} 兵，可攻下` : `${sum} 兵，還差 ${need - sum}`, Math.max(76, Math.min(cw - 76, x)), ty < 16 ? y + rad(hover.type) * s + 30 : ty, 16, ok ? "#86efac" : "#fdba74", true, true);
+    }
     ctx.restore();
+    if (paused) { ctx.fillStyle = "rgba(15,23,42,.7)"; ctx.fillRect(0, 0, cw, ch); text("休息一下", cw / 2, ch / 2 - 22, 34, "#fff"); text("點畫面繼續玩", cw / 2, ch / 2 + 24, 22, "#cbd5e1"); }
   }
 
-  function updateScoreboard() {
-    if (!players.length) return;
-    scoreboardEl.innerHTML = players.map(p => {
-      const total = nodes.filter(n => n.owner === p.id).reduce((s, n) => s + Math.floor(n.troops), 0)
-                  + troops.filter(t => t.owner === p.id).reduce((s, t) => s + t.count, 0);
-      return `<div class="score-pill"><span class="dot" style="background:${p.color};"></span>${escapeHtml(p.name)}: ${total}</div>`;
-    }).join("");
+  // === 介面更新 ===
+  let pills = {};
+  function buildScoreboard() {
+    pills = {};
+    $("scoreboard").innerHTML = players.map(p => `<div class="score-pill${p.id === myId ? " me" : ""}" data-id="${p.id}">${simple ? ANIMALS[p.id] : `<span class="dot" style="background:${COLORS[p.id]}"></span>`}<span class="nm">${escapeHtml(p.id === myId ? "你" : p.name.replace(/^AI /, ""))}</span><span class="num"></span></div>`).join("");
+    document.querySelectorAll(".score-pill").forEach(el => pills[el.dataset.id] = el);
+    updateUI();
   }
+  function setText(el, s) { if (el.textContent !== s) el.textContent = s; }
+  const skillBtns = [...document.querySelectorAll(".skill")];
+  function updateUI() {
+    if (simple) $("btn-help").disabled = !isRunning || !bestPlan();
+    for (const p of players) {
+      const el = pills[p.id]; if (!el) continue;
+      const t = tally(p.id);
+      setText(el.querySelector(".num"), String(t.total)); el.classList.toggle("out", outSet.has(p.id));
+    }
+    const left = Math.max(0, Math.ceil(timeLimit() - elapsed));
+    setText($("timer"), `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`);
+    $("timer").classList.toggle("sudden", !simple && elapsed >= SUDDEN_AT);
 
-  // === 指標操作（支援滑鼠 & 觸控） ===
-  function findNodeAt(x, y) {
-    return nodes.find(n => Math.hypot(n.x - x, n.y - y) <= n.radius + 10);
+    skillBtns.forEach((b, k) => {
+      const cd = cds[myId] ? cds[myId][k] : SKILL_CD[k];
+      b.querySelector(".cd").style.transform = `scaleY(${Math.min(1, cd / SKILL_CD[k])})`;
+      b.disabled = cd > 0 || outSet.has(myId);
+      b.classList.toggle("armed", armed === k);
+      setText(b.querySelector("small"), cd > 0 ? Math.ceil(cd) + " 秒" : armed === k ? "點選目標" : ["轟炸敵方", "保護己方", "全軍加速"][k]);
+    });
+    const up = $("btn-up"), n = selected.size === 1 ? nodes[[...selected][0]] : null;
+    if (!n || n.owner !== myId) { up.disabled = true; setText(up.lastChild, selected.size > 1 ? "一次選一個" : "先點據點"); }
+    else if (n.level >= MAX_LEVEL) { up.disabled = true; setText(up.lastChild, "已滿級"); }
+    else { up.disabled = n.troops < UP_COST[n.level]; setText(up.lastChild, `花費 ${UP_COST[n.level]} 兵`); }
   }
+  function setArmed(k) { armed = k; if (k >= 0) { selected.clear(); toast(k === 0 ? "☄️ 點選要轟炸的據點" : "🛡️ 點選要保護的己方據點", 2500); } updateUI(); }
 
-  function onPointerDown(e) {
+  // === 主迴圈 ===
+  function advance(sec) { while (sec > 0 && isRunning) { const d = Math.min(sec, 0.05); simulate(d); sec -= d; } }
+  function loop(now) {
+    requestAnimationFrame(loop);
+    const dt = Math.max(0, Math.min((now - lastTime) / 1000, 0.25)); lastTime = now;
+    if (!nodes.length) return;
+    if (isRunning) {
+      if (mode === "mp-client") {
+        if (now - lastStateAt < 400) moveTroops(dt);        // 兩次同步之間自行補間，移動更順
+        else if (now - lastStateAt > 3000) toast("等待房主連線中...", 600);
+      } else if (!paused) advance(dt);
+      for (const id of [...selected]) if (nodes[id].owner !== myId) selected.delete(id);
+      uiTimer += dt; if (uiTimer > 0.12) { uiTimer = 0; updateUI(); }
+    }
+    render(now, dt);
+  }
+  requestAnimationFrame(loop);
+  // 房主切到別的分頁時 rAF 會停，改用計時器繼續跑，避免其他人卡住
+  setInterval(() => {
+    if (!document.hidden || !isRunning || mode !== "mp-host") return;
+    const now = performance.now(); advance(Math.min((now - lastTime) / 1000, 1.5)); lastTime = now;
+  }, 250);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) return;
+    if (isRunning) keepAwake();
+    if (audio && !muted) audio.resume();
+    if (peer && peer.disconnected && !peer.destroyed) try { peer.reconnect(); } catch {}
+  });
+
+  // === 指標操作（滑鼠 & 觸控） ===
+  function findNodeAt(p) {               // 觸控範圍至少 26px，且取最近的據點
+    let best = null, bd = 1e9;
+    for (const n of nodes) {
+      const d = Math.hypot(n.x - p.x, n.y - p.y), lim = Math.max(rad(n.type) + 10, 26 / scale);
+      if (d <= lim && d < bd) { bd = d; best = n; }
+    }
+    return best;
+  }
+  canvas.addEventListener("pointerdown", e => {
+    e.preventDefault(); unlockAudio();
+    if (paused) return setPaused(false);
+    if (!isRunning || drag || outSet.has(myId) || (e.pointerType === "mouse" && e.button !== 0)) return;
+    pointer = toWorld(e.clientX, e.clientY);
+    const hit = findNodeAt(pointer);
+    if (armed >= 0) {
+      if (hit && (armed === 1) === (hit.owner === myId)) act("skill", { k: armed, id: hit.id });
+      else toast("已取消施放", 900);
+      setArmed(-1); return;
+    }
+    if (hit && hit.owner === myId) {
+      drag = { pid: e.pointerId, startId: hit.id, wasSelected: selected.has(hit.id), moved: false, sx: e.clientX, sy: e.clientY };
+      selected.add(hit.id); hoverId = -1; buzz(5);
+      try { canvas.setPointerCapture(e.pointerId); } catch {}
+    } else if (simple) { if (hit) autoSend(hit); selected.clear();
+    } else if (hit && selected.size) {   // 點選模式：已選據點 → 點目標出兵
+      act("send", { from: [...selected], to: hit.id, ratio }); selected.clear();
+    } else selected.clear();
+    updateUI();
+  });
+  window.addEventListener("pointermove", e => {
+    if (!drag || e.pointerId !== drag.pid) return;
+    pointer = toWorld(e.clientX, e.clientY);
+    if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 12) drag.moved = true;
+    if (!drag.moved) return;
+    const hit = findNodeAt(pointer);
+    hoverId = hit ? hit.id : -1;
+    if (hit && hit.owner === myId) selected.add(hit.id);
+  });
+  window.addEventListener("pointerup", e => {
+    if (!drag || e.pointerId !== drag.pid) return;
+    const d = drag; drag = null; hoverId = -1;
+    if (d.moved) {
+      const hit = findNodeAt(toWorld(e.clientX, e.clientY));
+      if (hit && simple && hit.owner !== myId) autoSend(hit);
+      else if (hit) act("send", { from: [...selected].filter(i => i !== hit.id), to: hit.id, ratio: simple ? 0.5 : ratio });
+      selected.clear();
+    } else if (simple) { selected.clear(); toast("這是你的據點！點綠色圈圈派兵", 1800);
+    } else if (d.wasSelected) selected.delete(d.startId);
+    updateUI();
+  });
+  window.addEventListener("pointercancel", e => { if (drag && e.pointerId === drag.pid) { drag = null; hoverId = -1; selected.clear(); } });
+  document.addEventListener("contextmenu", e => { if (e.target.tagName !== "INPUT") e.preventDefault(); });
+  document.addEventListener("gesturestart", e => e.preventDefault());
+
+  // === 按鈕 ===
+  function setRatio(r) { ratio = r; document.querySelectorAll("[data-ratio]").forEach(b => b.classList.toggle("on", +b.dataset.ratio === r)); }
+  function selectAll() {
     if (!isRunning) return;
-    const p = toWorld(e.clientX, e.clientY);
-    pointerPos = p;
-    const hit = findNodeAt(p.x, p.y);
-    if (hit && hit.owner === myId) {
-      isDragging = true;
-      selectedNodes.clear();
-      selectedNodes.add(hit.id);
-    }
+    const mine = nodes.filter(n => n.owner === myId), all = mine.length && mine.every(n => selected.has(n.id));
+    armed = -1; selected.clear(); if (!all) mine.forEach(n => selected.add(n.id));
+    updateUI(); if (!all) toast("已全選，點目標即可集火", 1500);
   }
-
-  function onPointerMove(e) {
-    if (!isDragging) return;
-    const p = toWorld(e.clientX, e.clientY);
-    pointerPos = p;
-    const hit = findNodeAt(p.x, p.y);
-    if (hit && hit.owner === myId) {
-      selectedNodes.add(hit.id);
-    }
+  function pressSkill(k) {
+    if (!isRunning || skillBtns[k].disabled) return;
+    if (k === 2) act("skill", { k: 2, id: -1 }); else setArmed(armed === k ? -1 : k);
   }
+  document.querySelectorAll("[data-ratio]").forEach(b => b.onclick = () => setRatio(+b.dataset.ratio));
+  $("btn-all").onclick = selectAll;
+  $("btn-up").onclick = () => { if (isRunning && selected.size === 1) act("up", { id: [...selected][0] }); };
+  skillBtns.forEach((b, k) => b.onclick = () => pressSkill(k));
+  document.addEventListener("click", unlockAudio);
+  document.addEventListener("keydown", e => {
+    if (!isRunning || simple || e.target.tagName === "INPUT" || e.ctrlKey || e.metaKey) return;
+    const k = e.key.toLowerCase();
+    if ("1234".includes(k)) setRatio([0.25, 0.5, 0.75, 1][k - 1]);
+    else if (k === "a") selectAll();
+    else if (k === "u") $("btn-up").click();
+    else if ("qwe".includes(k)) pressSkill("qwe".indexOf(k));
+    else if (k === "escape") { selected.clear(); setArmed(-1); }
+  });
 
-  function onPointerUp(e) {
-    if (!isDragging) return;
-    const p = toWorld(e.clientX, e.clientY);
-    const hit = findNodeAt(p.x, p.y);
-    if (hit) {
-      requestSendTroops([...selectedNodes], hit.id);
-    }
-    isDragging = false;
-    selectedNodes.clear();
-  }
+  $("btn-help").onclick = () => { const p = isRunning && !paused && bestPlan(); if (p) autoSend(nodes[p.id]); };
+  $("btn-pause").onclick = () => isRunning && setPaused(!paused);
+  $("btn-single").onclick = startSingle;
+  $("btn-create").onclick = () => createRoom();
+  $("btn-join").onclick = joinRoom;
+  $("join-code").addEventListener("keydown", e => { if (e.key === "Enter") joinRoom(); });
+  $("btn-start-mp").onclick = hostStart;
+  $("btn-leave-room").onclick = $("btn-lobby").onclick = goLobby;
+  $("btn-again").onclick = () => { if (mode === "single") startSingle(); else hostStart(); };
+  let leaveTimer = 0;
+  $("btn-leave").onclick = e => {        // 避免手滑：要按兩次
+    if (leaveTimer) return goLobby();
+    e.target.textContent = "確定？";
+    leaveTimer = setTimeout(() => { leaveTimer = 0; e.target.textContent = "離開"; }, 2000);
+  };
+  const paintSound = () => $("btn-sound").textContent = muted ? "🔇" : "🔊";
+  $("btn-sound").onclick = () => { muted = !muted; store.set("muted", muted ? "1" : "0"); paintSound(); unlockAudio(); };
+  paintSound();
 
-  canvas.addEventListener("pointerdown", onPointerDown);
-  window.addEventListener("pointermove", onPointerMove);
-  window.addEventListener("pointerup", onPointerUp);
+  paintTip();
+  // 從邀請連結進來：自動帶入代碼
+  const invited = (new URLSearchParams(location.search).get("room") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
+  if (invited) { $("join-code").value = invited; statusMsg.textContent = `收到房間 ${invited} 的邀請，按「加入」就能開始！`; }
+
+  if (window.ResizeObserver) new ResizeObserver(resizeCanvas).observe(container);
+  window.addEventListener("resize", resizeCanvas);
+  resizeCanvas();
 })();
 </script>
 </body>
