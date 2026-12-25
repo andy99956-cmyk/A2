@@ -79,15 +79,17 @@
     .dock-row button small { display: block; font-size: .7rem; font-weight: 400; opacity: .8; }
     .dock-row button.on { background: var(--me); color: #0f172a; }
     .dock-row button:disabled { opacity: .45; }
-    .skill .cd { position: absolute; inset: 0; background: rgba(2, 6, 23, .68); transform-origin: bottom; pointer-events: none; }
-    .skill .lab { position: relative; }
-    .skill.armed { outline: 3px solid #fff; outline-offset: -3px; }
+    #legend { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 14px; font-size: .92rem; line-height: 1.35; }
+    #legend b { color: #fde68a; }
+    #dock { flex-wrap: wrap; }
+    #dock #legend { flex: 1 0 100%; order: -1; }
 
     /* 輕鬆模式：只留一顆大按鈕，字也放大 */
     #btn-help { display: none; }
     .simple #btn-help { display: block; flex: 1; max-width: 420px; min-height: 60px; font-size: 1.3rem; background: #86efac; }
     .simple #btn-help:disabled { opacity: .45; }
     .simple .dock-row { display: none !important; }
+    .simple #legend { font-size: 1.05rem; }
     .simple #toast { font-size: 1.15rem; padding: 10px 16px; }
     .simple .score-pill { font-size: 1rem; }
     .tip { font-size: 1rem; color: #cbd5e1; line-height: 1.5; margin: 2px 0 6px; }
@@ -100,7 +102,8 @@
       .scoreboard { order: 9; flex: 1 0 100%; }
       .score-pill { flex: 1; justify-content: center; padding: 3px 6px; font-size: .78rem; }
       .score-pill .nm { max-width: 46px; }
-      #dock { flex-direction: column; }
+      #dock { flex-direction: column; flex-wrap: nowrap; }
+      #dock #legend { flex: none; display: grid; grid-template-columns: auto auto; gap: 2px 14px; justify-content: center; }
       .dock-row button { flex: 1; min-width: 0; padding: 0 2px; }
     }
     /* 手機橫向：操作列移到右側，把高度留給戰場 */
@@ -111,7 +114,10 @@
       .score-pill { padding: 2px 8px; font-size: .76rem; }
       .score-pill .nm { max-width: 60px; }
       #stage { flex-direction: row; }
-      #dock { flex-direction: column; width: 158px; border-top: 0; border-left: 1px solid var(--border); padding: 6px; }
+      #dock #legend { flex: none; flex-direction: column; align-items: flex-start; gap: 2px; font-size: .8rem; }
+      .simple #dock #legend { font-size: .9rem; }
+      .up-row { grid-template-columns: 1fr !important; }
+      #dock { flex-direction: column; flex-wrap: nowrap; width: 172px; border-top: 0; border-left: 1px solid var(--border); padding: 6px; }
       .dock-row { display: grid; grid-template-columns: 1fr 1fr; flex: 1; }
       .dock-row button { height: auto; min-height: 38px; min-width: 0; padding: 0 2px; font-size: .8rem; }
       #btn-all { grid-column: 1 / -1; }
@@ -163,6 +169,9 @@
     .player-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 0; font-size: .95rem; border-bottom: 1px solid rgba(51, 65, 85, .5); }
     .player-item:last-child { border-bottom: none; }
     .player-item small { color: var(--muted); font-size: .8rem; text-align: right; }
+    .info-item { display: flex; gap: 12px; align-items: center; padding: 10px 0; font-size: 1.05rem; line-height: 1.45; border-bottom: 1px solid rgba(51, 65, 85, .5); }
+    .info-item:last-child { border-bottom: none; }
+    .info-item > span { font-size: 1.8rem; width: 38px; text-align: center; flex: none; }
     .room-code-box { background: var(--bg); border: 1px dashed var(--p0); padding: 10px; border-radius: 8px; font-family: monospace; font-size: 1.5rem; color: var(--p0); letter-spacing: 4px; cursor: pointer; }
     #status-msg { font-size: .88rem; color: var(--p3); margin-top: 10px; min-height: 18px; line-height: 1.4; }
   </style>
@@ -174,6 +183,7 @@
     <div class="brand">⚔️ 領土爭霸戰 <span id="mode-badge"></span></div>
     <div class="scoreboard" id="scoreboard"></div>
     <div id="timer" aria-label="剩餘時間">5:00</div>
+    <button class="secondary hbtn" id="btn-info" aria-label="建築說明">❓</button>
     <button class="secondary hbtn" id="btn-pause" aria-label="暫停或繼續">⏸️</button>
     <button class="secondary hbtn" id="btn-sound" aria-label="音效開關">🔊</button>
     <button class="secondary hbtn" id="btn-leave">離開</button>
@@ -193,12 +203,10 @@
         <button data-ratio="1">全軍</button>
         <button id="btn-all">全選</button>
       </div>
-      <div class="dock-row">
+      <div class="dock-row up-row">
         <button id="btn-up" disabled>⬆️ 升級<small>先點據點</small></button>
-        <button class="skill" data-skill="0"><span class="cd"></span><span class="lab">☄️ 隕石<small>轟炸敵方</small></span></button>
-        <button class="skill" data-skill="1"><span class="cd"></span><span class="lab">🛡️ 護盾<small>保護己方</small></span></button>
-        <button class="skill" data-skill="2"><span class="cd"></span><span class="lab">⚡ 急行軍<small>全軍加速</small></span></button>
       </div>
+      <div id="legend" aria-label="建築說明"></div>
     </div>
   </div>
 </div>
@@ -240,7 +248,7 @@
           <li><b>調兵：</b>拖曳到自己的據點即可增援。拖曳時掃過己方據點會一起出兵。</li>
           <li><b>升級：</b>點一個己方據點後按「升級」，花兵力換取更快產兵與更高上限。</li>
           <li><b>攔截：</b>敵我部隊在路上相遇會互相抵銷。</li>
-          <li><b>★ 主堡</b>防禦 +60%、<b>⚙️ 工廠</b>產兵快、<b>🏰 堡壘</b>防禦 +50%、<b>🏹 箭塔</b>射擊路過敵軍、<b>💎 水晶</b>讓技能冷卻快一倍。</li>
+          <li><b>建築：</b>每種建築效果不同，對戰畫面下方有說明，按 ❓ 可以看詳細。</li>
           <li><b>決戰時刻：</b>3 分鐘後全場產兵加倍；5 分鐘到，據點最多的人獲勝。</li>
         </ul>
       </details>
@@ -260,6 +268,15 @@
       <button class="secondary full" id="btn-leave-room">離開房間</button>
     </div>
     <div id="status-msg" role="status"></div>
+  </div>
+</div>
+
+<!-- 對戰中的說明 -->
+<div class="overlay hidden" id="info-overlay">
+  <div class="card">
+    <h1>建築說明</h1>
+    <div class="player-list" id="info-list"></div>
+    <button class="success full" id="btn-info-close">知道了，繼續玩</button>
   </div>
 </div>
 
@@ -287,24 +304,24 @@
   const MAX_LEVEL = 3;
   const UP_COST = [0, 20, 40];           // UP_COST[目前等級] = 升級花費
   const TYPES = {
-    hq:      { icon: "★",  r: 40, cap: 100, prod: 2.0, value: 1.5, def: 1.6 },
+    hq:      { name: "主堡", desc: "較難攻下", full: "你的大本營，兵長得最快，也比較難攻下。", icon: "★",  r: 40, cap: 100, prod: 2.0, value: 1.5, def: 1.6 },
     normal:  { icon: "",   r: 30, cap: 60,  prod: 1.0, value: 1.0 },
-    factory: { icon: "⚙️", r: 32, cap: 60,  prod: 1.8, value: 1.6 },
-    fort:    { icon: "🏰", r: 33, cap: 80,  prod: 0.9, value: 1.0, def: 1.5 },
-    tower:   { icon: "🏹", r: 31, cap: 50,  prod: 0.9, value: 1.1, range: 135 },
-    crystal: { icon: "💎", r: 40, cap: 80,  prod: 1.5, value: 1.6 },
+    factory: { name: "工廠", desc: "兵長得快", full: "這裡的兵長得比一般據點快很多。", icon: "⚙️", r: 32, cap: 60,  prod: 1.8, value: 1.6 },
+    fort:    { name: "堡壘", desc: "較難攻下", full: "防守很強，要派大約 1.5 倍的兵才攻得下。", icon: "🏰", r: 33, cap: 80,  prod: 0.9, value: 1.0, def: 1.5 },
+    tower:   { name: "箭塔", desc: "會射敵軍", full: "會自動射擊走進虛線圈的敵方部隊。", icon: "🏹", r: 31, cap: 50,  prod: 0.9, value: 1.1, range: 135 },
+    crystal: { name: "水晶", desc: "全軍長兵快", full: "佔領後，你所有據點的兵都長得更快。", icon: "💎", r: 40, cap: 80,  prod: 1.5, value: 1.6 },
   };
-  const SKILL_CD = [26, 20, 22];         // 隕石 / 護盾 / 急行軍 冷卻秒數
+  const CRYSTAL_BONUS = 1.3;             // 擁有水晶時，全部據點的產兵倍率
   // 輕鬆模式：給小朋友、長輩和第一次玩的人。點一下就出兵、數字大的贏、主堡不會被攻下
   const EASY = { size: 1.45, speed: 80, aiProd: 0.45, aiCap: 0.5, myProd: 1.25, aiWait: 12, peace: 60, mpLimit: 240 };
   const LEVELS = ["輕鬆", "簡單", "普通", "困難"];
-  const LEVEL_TIPS = ["點一下就會派兵，不會輸，慢慢玩就好", "完整玩法，電腦反應很慢", "完整玩法，電腦會用技能", "完整玩法，電腦又快又聰明"];
+  const LEVEL_TIPS = ["點一下就會派兵，不會輸，慢慢玩就好", "完整玩法，電腦反應很慢", "完整玩法，電腦會認真搶據點", "完整玩法，電腦又快又聰明"];
   const ANIMALS = ["🐳", "🦅", "🐺", "🦁"];
   const DIFF = [
-    { tick: 5.0, sources: 1, margin: 1.5,  pick: 3, skills: false, defend: false },
-    { tick: 3.6, sources: 1, margin: 1.5,  pick: 3, skills: false, defend: false },
-    { tick: 2.1, sources: 2, margin: 1.25, pick: 2, skills: true,  defend: false },
-    { tick: 1.4, sources: 4, margin: 1.12, pick: 1, skills: true,  defend: true  },
+    { tick: 5.0, sources: 1, margin: 1.5,  pick: 3, defend: false },
+    { tick: 3.6, sources: 1, margin: 1.5,  pick: 3, defend: false },
+    { tick: 2.1, sources: 2, margin: 1.25, pick: 2, defend: false },
+    { tick: 1.4, sources: 4, margin: 1.12, pick: 1, defend: true  },
   ];
 
   // === DOM ===
@@ -323,12 +340,12 @@
   let myId = 0, peer = null, conns = [], hostConn = null, roomCode = "";
   let players = [];                      // { id, name, isAI, peerId }
   let nodes = [], troops = [];
-  let cds = {}, rush = {}, stats = {}, outSet = new Set(), aiTimers = {};
+  let stats = {}, outSet = new Set(), aiTimers = {};
   let elapsed = 0, suddenDone = false, events = [];
   let isRunning = false, lastTime = 0, syncTimer = 0, uiTimer = 0, nextTroopId = 1, lastStateAt = 0;
   let foes = +store.get("foes2", 1), difficulty = +store.get("level", 0), fillAI = +store.get("fill", 1);
 
-  let ratio = 0.5, selected = new Set(), armed = -1;
+  let ratio = 0.5, selected = new Set();
   let drag = null;                       // { pid, startId, wasSelected, moved, sx, sy }
   let pointer = { x: 0, y: 0 }, hoverId = -1;
 
@@ -344,9 +361,10 @@
 
   const nodeById = id => nodes[id];      // id 就是索引
   const playerById = id => players.find(p => p.id === id);
-  const defOf = n => (!simple && TYPES[n.type].def || 1) * (n.shield > 0 ? 3 : 1);
+  const defOf = n => simple && n.type === "hq" ? 1 : TYPES[n.type].def || 1;
   const capOf = n => Math.round(TYPES[n.type].cap * (1 + 0.5 * (n.level - 1)) * (simple && isBot(n.owner) ? EASY.aiCap : 1));
-  const prodOf = n => TYPES[n.type].prod * (1 + 0.5 * (n.level - 1)) * (simple ? (isBot(n.owner) ? EASY.aiProd * aiTired() : EASY.myProd) : elapsed >= SUDDEN_AT ? 2 : 1);
+  const hasCrystal = id => nodes.some(n => n.type === "crystal" && n.owner === id);
+  const prodOf = n => (hasCrystal(n.owner) ? CRYSTAL_BONUS : 1) * TYPES[n.type].prod * (1 + 0.5 * (n.level - 1)) * (simple ? (isBot(n.owner) ? EASY.aiProd * aiTired() : EASY.myProd) : elapsed >= SUDDEN_AT ? 2 : 1);
   const escapeHtml = s => String(s).replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
   const cleanName = s => (String(s || "").trim() || "指揮官").slice(0, 12);
 
@@ -409,10 +427,7 @@
     send: () => beep(320, 520, 0.09, "triangle"),
     cap: () => { beep(523, 523, 0.1, "triangle", 0.1); beep(784, 784, 0.16, "triangle", 0.1, 0.09); },
     lose: () => beep(300, 110, 0.3, "sawtooth", 0.06),
-    boom: () => { beep(150, 30, 0.5, "square", 0.09); beep(90, 25, 0.6, "sawtooth", 0.08); },
     up: () => [440, 554, 659].forEach((f, i) => beep(f, f, 0.1, "triangle", 0.09, i * 0.07)),
-    shield: () => beep(600, 900, 0.25, "sine", 0.08),
-    rush: () => beep(300, 1200, 0.3, "sawtooth", 0.04),
     win: () => [523, 659, 784, 1047].forEach((f, i) => beep(f, f, 0.22, "triangle", 0.1, i * 0.13)),
     over: () => [392, 330, 262].forEach((f, i) => beep(f, f, 0.28, "triangle", 0.09, i * 0.18)),
   };
@@ -553,7 +568,6 @@
     } else if (me && isRunning) {        // 身分一律以連線為準，不相信對方送來的 owner
       if (d.type === "send" && Array.isArray(d.from)) sendTroops(me.id, d.from.slice(0, 40), d.to, +d.ratio);
       else if (d.type === "up") upgrade(me.id, d.id);
-      else if (d.type === "skill") castSkill(me.id, d.k, d.id);
     }
   }
   function hostDrop(conn) {
@@ -630,10 +644,10 @@
       d.n.forEach((a, i) => {
         const n = nodes[i]; if (!n) return;
         if (n.owner !== a[0]) territoryDirty = true;
-        n.owner = a[0]; n.troops = a[1]; n.level = a[2]; n.shield = a[3];
+        n.owner = a[0]; n.troops = a[1]; n.level = a[2];
       });
       troops = d.t.map(a => ({ id: a[0], owner: a[1], x: a[2], y: a[3], targetId: a[4], count: a[5], speed: a[6] }));
-      cds = d.c; elapsed = d.e;
+      elapsed = d.e;
       d.ev.forEach(playEvent);
       if (d.winner !== null && d.winner !== undefined) { stats = d.s; finish(d.winner); }
     }
@@ -642,8 +656,8 @@
   const r1 = v => Math.round(v * 10) / 10;
   function broadcastState(winner) {
     broadcast({
-      type: "state", winner, e: r1(elapsed), c: cds, ev: events, s: winner === null ? 0 : stats,
-      n: nodes.map(n => [n.owner, r1(n.troops), n.level, r1(n.shield)]),
+      type: "state", winner, e: r1(elapsed), ev: events, s: winner === null ? 0 : stats,
+      n: nodes.map(n => [n.owner, r1(n.troops), n.level]),
       t: troops.map(t => [t.id, t.owner, r1(t.x), r1(t.y), t.targetId, t.count, t.speed]),
     });
   }
@@ -670,12 +684,11 @@
   }
   function resetMatchState() {
     troops = []; events = []; elapsed = 0; suddenDone = false; outSet = new Set(); particles = []; floats = []; beams = []; rings = [];
-    cds = {}; rush = {}; stats = {}; aiTimers = {}; shake = 0; syncTimer = uiTimer = 0;
+    stats = {}; aiTimers = {}; syncTimer = uiTimer = 0;
     players.forEach(p => {
-      cds[p.id] = SKILL_CD.map(c => c * 0.5); rush[p.id] = 0;
       stats[p.id] = { cap: 0, kill: 0 }; aiTimers[p.id] = (simple ? EASY.aiWait : 1) + Math.random();
     });
-    selected.clear(); drag = null; setPaused(false); lastAct = 0; setArmed(-1);
+    selected.clear(); drag = null; setPaused(false); lastAct = 0;
   }
   let hintTimers = [], wakeLock = null;
   async function keepAwake() { try { if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request("screen"); } catch {} }
@@ -683,7 +696,7 @@
     lobbyOverlay.classList.add("hidden"); gameoverOverlay.classList.add("hidden");
     document.documentElement.style.setProperty("--me", COLORS[myId]);
     $("btn-pause").hidden = mode !== "single"; $("timer").hidden = timeLimit() === Infinity;
-    buildScoreboard(); resizeCanvas(); keepAwake();
+    closeInfo(); buildLegend(); buildScoreboard(); resizeCanvas(); keepAwake();
     isRunning = true; lastTime = lastStateAt = performance.now();
     hintTimers.forEach(clearTimeout); hintTimers = [];
     if (simple) {
@@ -695,7 +708,7 @@
     toast(`你是${COLOR_NAMES[myId]}，主堡在左下角！`, 2600);
     if (store.get("tutored", "0") !== "1") {
       store.set("tutored", "1");
-      ["👆 從主堡拖曳到附近的灰色據點，派兵佔領", "點一下己方據點，再按「升級」可以加快產兵", "技能轉好就會亮起：先按 ☄️ 再點敵方據點"]
+      ["👆 從主堡拖曳到附近的灰色據點，派兵佔領", "點一下己方據點，再按「升級」可以加快產兵", "每種建築效果不同，看畫面下方的說明，或按 ❓"]
         .forEach((m, i) => hintTimers.push(setTimeout(() => isRunning && toast(m, 4500), 2800 + i * 6500)));
     }
   }
@@ -703,13 +716,13 @@
   // === 地圖：四個象限鏡射，保證每個角落條件相同 ===
   function generateMap() {
     const pick = ["factory", "fort", "tower"].sort(() => Math.random() - 0.5).slice(0, 2);
-    const kinds = simple ? ["normal"] : ["normal", ...pick];
+    const kinds = simple ? [Math.random() < 0.5 ? "factory" : "fort"] : ["normal", ...pick];
     let pts;
     for (let round = 0; round < 200; round++) {
       pts = [];
       for (const type of kinds) {
         for (let k = 0; k < 60; k++) {
-          const r = rad(type), big = rad("hq"), x = 50 + Math.random() * 335, y = 50 + Math.random() * (simple ? 180 : 200);
+          const r = rad(type), big = rad("hq"), x = 50 + Math.random() * (simple ? 300 : 335), y = 50 + Math.random() * (simple ? 165 : 200);
           const far = (px, py, pr) => Math.hypot(px - x, py - y) > pr + r + 34;
           if (far(85, 85, big) && far(WORLD_W / 2, WORLD_H / 2, big) && pts.every(p => far(p.x, p.y, rad(p.type)))) { pts.push({ x, y, type }); break; }
         }
@@ -718,7 +731,7 @@
     }
     nodes = [];
     const add = (x, y, type, owner, count, home = -1) =>
-      nodes.push({ id: nodes.length, x: Math.round(x), y: Math.round(y), type, owner, home, troops: count, level: 1, shield: 0, shot: 0 });
+      nodes.push({ id: nodes.length, x: Math.round(x), y: Math.round(y), type, owner, home, troops: count, level: 1, shot: 0 });
     const corners = [[0, 0], [1, 1], [1, 0], [0, 1]];
     const mir = (p, c) => [c[0] ? WORLD_W - p.x : p.x, c[1] ? WORLD_H - p.y : p.y];
     corners.forEach((c, i) => {
@@ -752,33 +765,13 @@
     n.troops -= UP_COST[n.level]; n.level++;
     emit("up", id, owner);
   }
-  function castSkill(owner, k, id) {
-    if (!cds[owner] || !(cds[owner][k] <= 0) || outSet.has(owner)) return;
-    const n = nodeById(id);
-    if (k === 0) {
-      if (!n || n.owner === owner) return;
-      const lost = Math.min(n.troops, (8 + n.troops * 0.4) / (n.shield > 0 ? 3 : 1));
-      n.troops -= lost; stats[owner].kill += lost;
-      for (const t of troops) if (t.owner !== owner && Math.hypot(t.x - n.x, t.y - n.y) < 95) {
-        const c = Math.ceil(t.count / 2); t.count -= c; stats[owner].kill += c;
-      }
-      troops = troops.filter(t => t.count > 0);
-      emit("meteor", id, Math.round(lost), owner);
-    } else if (k === 1) {
-      if (!n || n.owner !== owner) return;
-      n.shield = 8; emit("shield", id, owner);
-    } else if (k === 2) { rush[owner] = 7; emit("rush", owner); }
-    else return;
-    cds[owner][k] = SKILL_CD[k];
-  }
   function emit(...ev) { if (mode === "mp-host") events.push(ev); playEvent(ev); }
 
   // 玩家端統一入口
   function act(type, a) {
     if (mode === "mp-client") { if (hostConn && hostConn.open) hostConn.send({ type, ...a }); }
     else if (type === "send") sendTroops(myId, a.from, a.to, a.ratio);
-    else if (type === "up") upgrade(myId, a.id);
-    else castSkill(myId, a.k, a.id);
+    else upgrade(myId, a.id);
   }
 
   // 輕鬆模式：自動算好要從哪些據點、派多少兵
@@ -788,7 +781,7 @@
     if (!src.length) return null;
     const d = Math.hypot(src[0].x - t.x, src[0].y - t.y), grow = t.owner >= 0 ? prodOf(t) * d / TROOP_SPEED : 0;
     const coming = troops.reduce((s, x) => s + (x.owner === myId && x.targetId === t.id ? x.count : 0), 0);
-    const need = Math.ceil(t.troops + grow + 3 - coming), from = [];
+    const need = Math.ceil((t.troops + grow) * defOf(t) + 3 - coming), from = [];
     let sum = 0;
     for (const n of src) { if (need <= 0 || sum >= need) break; if (n.troops < 3) continue; from.push(n.id); sum += Math.floor(n.troops * 0.9); }
     return { id: t.id, from, need, sum, coming: need <= 0, ok: need > 0 && sum >= need, cost: need + d * 0.05, ratio: Math.min(0.95, 0.9 * (need + from.length) / (sum || 1)) };
@@ -816,7 +809,6 @@
     if (!simple && !suddenDone && elapsed >= SUDDEN_AT) { suddenDone = true; emit("sudden"); }
 
     for (const n of nodes) {
-      if (n.shield > 0) n.shield = Math.max(0, n.shield - dt);
       if (n.owner < 0) continue;
       const cap = capOf(n);
       if (n.troops < cap) n.troops = Math.min(cap, n.troops + prodOf(n) * dt);
@@ -833,13 +825,6 @@
         }
       }
     }
-    for (const p of players) {
-      rush[p.id] = Math.max(0, rush[p.id] - dt);
-      const fast = nodes.some(n => n.type === "crystal" && n.owner === p.id) ? 2 : 1;
-      cds[p.id] = cds[p.id].map(c => Math.max(0, c - dt * fast));
-    }
-
-    for (const t of troops) t.speed = TROOP_SPEED * (rush[t.owner] > 0 ? 2 : 1);
     moveTroops(dt);
 
     // 野外遭遇戰
@@ -863,7 +848,7 @@
         stats[t.owner].kill += Math.min(before, t.count / def);
         if (old >= 0) stats[old].kill += Math.min(t.count, before * def);
         if (n.troops < 0) {
-          n.troops = -n.troops * def; n.owner = t.owner; n.shield = 0; n.level = Math.max(1, n.level - 1);
+          n.troops = -n.troops * def; n.owner = t.owner; n.level = Math.max(1, n.level - 1);
           stats[t.owner].cap++; emit("cap", n.id, t.owner, old);
         } else emit("hit", n.id, t.owner);
       }
@@ -907,13 +892,6 @@
     const enroute = n => troops.reduce((s, t) => s + (t.targetId === n.id && t.owner === id ? t.count : 0), 0);
     const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
-    if (D.skills) {
-      const danger = mine.filter(n => threat(n) > n.troops + enroute(n)).sort((a, b) => b.troops - a.troops)[0];
-      if (danger && danger.troops > 5) castSkill(id, 1, danger.id);
-      const fat = nodes.filter(n => n.owner >= 0 && n.owner !== id && n.troops > 28 && n.shield <= 0).sort((a, b) => b.troops - a.troops)[0];
-      if (fat && Math.random() < 0.35) castSkill(id, 0, fat.id);
-      if (troops.filter(t => t.owner === id).length >= 3) castSkill(id, 2);
-    }
     if (D.defend) {
       const need = mine.find(n => threat(n) > n.troops + enroute(n));
       if (need) {
@@ -952,7 +930,7 @@
   }
 
   // === 特效 ===
-  let particles = [], floats = [], beams = [], rings = [], shake = 0;
+  let particles = [], floats = [], beams = [], rings = [];
   function burst(x, y, color, n, sp = 90) {
     for (let i = 0; i < n && particles.length < 260; i++) {
       const a = Math.random() * 6.283, v = sp * (0.3 + Math.random());
@@ -966,19 +944,13 @@
     else if (k === "cap") {
       territoryDirty = true;
       burst(n.x, n.y, COLORS[b], 26, 130); rings.push({ x: n.x, y: n.y, r: rad(n.type), color: COLORS[b], life: 0.6 });
-      if (b === myId) { sfx.cap(); buzz(25); float(n.x, n.y, "佔領！", COLORS[b]); if (n.type === "crystal") toast(simple ? "💎 太棒了，拿到中間的大據點！" : "💎 奪下水晶！技能冷卻快一倍"); }
+      if (b === myId) { sfx.cap(); buzz(25); float(n.x, n.y, "佔領！", COLORS[b]); if (TYPES[n.type].icon) toast(`拿到${label(n.type)}：${descOf(n.type)}`); }
       else if (c === myId) { sfx.lose(); buzz([40, 40, 40]); float(n.x, n.y, "失守", "#fda4af"); selected.delete(a); }
     }
     else if (k === "hit") burst(n.x, n.y, COLORS[b], 9);
     else if (k === "shot") beams.push({ x1: n.x, y1: n.y, x2: b, y2: c, color: COLORS[n.owner] || "#fff", life: 0.18 });
     else if (k === "clash") { burst(a, b, "#fde68a", 12); float(a, b, "-" + c, "#fde68a"); }
     else if (k === "up") { rings.push({ x: n.x, y: n.y, r: rad(n.type), color: "#fff", life: 0.6 }); if (b === myId) { sfx.up(); buzz(20); float(n.x, n.y, "升級！", "#fff"); } }
-    else if (k === "meteor") {
-      burst(n.x, n.y, "#fb923c", 40, 190); rings.push({ x: n.x, y: n.y, r: 30, color: "#fb923c", life: 0.7, big: true });
-      float(n.x, n.y, "☄️ -" + b, "#fdba74"); sfx.boom(); if (n.owner === myId || c === myId) { shake = 0.4; buzz(60); }
-    }
-    else if (k === "shield") { rings.push({ x: n.x, y: n.y, r: rad(n.type), color: "#a5f3fc", life: 0.6 }); if (b === myId) sfx.shield(); }
-    else if (k === "rush") { if (a === myId) { sfx.rush(); toast("⚡ 急行軍！7 秒內全軍加速", 1500); } }
     else if (k === "sudden") { toast("🔥 決戰時刻！全場產兵加倍", 3000); sfx.up(); }
     else if (k === "out") {
       outSet.add(a); const p = playerById(a);
@@ -1003,7 +975,7 @@
     showResult(`${w ? w.name : "未知"} 獲勝！`, sub, winner);
   }
   function showResult(title, sub, winner) {
-    hintTimers.forEach(clearTimeout); drag = null; selected.clear(); setArmed(-1);
+    hintTimers.forEach(clearTimeout); drag = null; selected.clear(); closeInfo();
     if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
     $("winner-title").textContent = title; $("winner-sub").textContent = sub;
     const rk = ranking().sort((a, b) => (b.id === winner) - (a.id === winner));
@@ -1056,7 +1028,6 @@
     const s = scale, vw = (portrait ? WORLD_H : WORLD_W) * s, vh = (portrait ? WORLD_W : WORLD_H) * s;
     ctx.clearRect(0, 0, cw, ch);
     ctx.save();
-    if (shake > 0) { shake -= dt; ctx.translate((Math.random() - 0.5) * 14 * shake, (Math.random() - 0.5) * 14 * shake); }
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(terr, offX, offY, vw, vh);
     ctx.strokeStyle = "rgba(148,163,184,.25)"; ctx.lineWidth = 1; ctx.strokeRect(offX + .5, offY + .5, vw - 1, vh - 1);
@@ -1084,7 +1055,6 @@
       const T = TYPES[n.type], [x, y] = toScreen(n.x, n.y), r = rad(n.type) * s, color = n.owner < 0 ? NEUTRAL_COLOR : COLORS[n.owner];
       if (n.owner === myId) circle(x, y, r + 5 + Math.sin(now / 350) * 1.2, null, "rgba(255,255,255,.35)", 1.5);
       if (attacked.has(n.id)) { ctx.globalAlpha = 0.5 + 0.5 * Math.sin(now / 90); circle(x, y, r + 8, null, "#fb7185", 3); ctx.globalAlpha = 1; }
-      if (armed === 0 && n.owner !== myId || armed === 1 && n.owner === myId) { ctx.setLineDash([5, 4]); circle(x, y, r + 8, null, armed ? "#a5f3fc" : "#fb923c", 3); ctx.setLineDash([]); }
       if (simple && isRunning && (planFor(n) || {}).ok) circle(x, y, r + 7 + Math.sin(now / 250) * 2, null, "#86efac", 5);
       if (selected.has(n.id)) circle(x, y, r + 6, null, "#fff", 3);
       circle(x, y, r, "#0f172a");
@@ -1093,15 +1063,16 @@
       circle(x, y, r, null, "rgba(148,163,184,.25)", 4);
       ctx.beginPath(); ctx.arc(x, y, r, -1.5708, -1.5708 + 6.2832 * Math.min(1, n.owner < 0 ? 1 : n.troops / capOf(n)));
       ctx.strokeStyle = color; ctx.lineWidth = 4; ctx.stroke();
-      if (n.shield > 0) { ctx.globalAlpha = Math.min(1, n.shield / 2); circle(x, y, r + 5, "rgba(165,243,252,.18)", "#a5f3fc", 3); ctx.globalAlpha = 1; }
       if (simple) {                      // 用動物分陣營，不必只靠顏色辨認
-        const ic = n.owner >= 0 ? ANIMALS[n.owner] : n.type === "crystal" ? "💎" : "";
+        const build = n.type !== "hq" && T.icon, ic = build || (n.owner >= 0 ? ANIMALS[n.owner] : "");
         text(Math.floor(n.troops), x, y + (ic ? r * 0.36 : 0), Math.max(20, 38 * s), "#fff", true, true);
         if (ic) text(ic, x, y - r * 0.42, Math.max(16, 32 * s), "#fff", false);
+        if (build && n.owner >= 0) text(ANIMALS[n.owner], x + r * 0.8, y - r * 0.8, Math.max(18, 30 * s), "#fff", false);
       } else {
         text(Math.floor(n.troops), x, y + (T.icon ? r * 0.3 : 0), Math.max(13, 23 * s), "#f8fafc");
         if (T.icon) text(T.icon, x, y - r * 0.48, Math.max(10, 17 * s), n.type === "hq" ? color : "#fff", false);
       }
+      if (T.icon && n.type !== "hq") text(T.name, x, y + r + (simple ? 18 : 12), simple ? Math.max(14, 22 * s) : Math.max(11, 15 * s), "#fde68a", true, true);
       for (let i = 1; i < n.level; i++) circle(x + (i - n.level / 2) * 9, y + r * 0.72, 3, "#fff");
     }
 
@@ -1109,17 +1080,16 @@
     for (const t of troops) {
       const [x, y] = toScreen(t.x, t.y), g = nodes[t.targetId], [gx, gy] = toScreen(g.x, g.y);
       const r = Math.max(9, (11 + Math.min(11, Math.sqrt(t.count) * 1.3)) * s * (simple ? 1.45 : 1)), a = Math.atan2(gy - y, gx - x);
-      if (t.speed > TROOP_SPEED) { ctx.globalAlpha = 0.4; ctx.strokeStyle = COLORS[t.owner]; ctx.lineWidth = r; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - Math.cos(a) * r * 2.2, y - Math.sin(a) * r * 2.2); ctx.stroke(); ctx.lineCap = "butt"; ctx.globalAlpha = 1; }
       ctx.beginPath(); ctx.moveTo(x + Math.cos(a) * r * 1.55, y + Math.sin(a) * r * 1.55); ctx.arc(x, y, r, a + 0.75, a - 0.75 + 6.2832); ctx.closePath();
       ctx.fillStyle = COLORS[t.owner]; ctx.fill(); ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 1.5; ctx.stroke();
       text(t.count, x, y, Math.max(10, r * 0.95), "#0f172a");
     }
 
-    if (hint) { const n = nodes[hint.id], [x, y] = toScreen(n.x, n.y); text("👆", x, y + rad(n.type) * s + 20 + Math.sin(now / 180) * 5, 34, "#fff", false); }
+    if (hint) { const n = nodes[hint.id], [x, y] = toScreen(n.x, n.y); text("👆", x, y + rad(n.type) * s + (TYPES[n.type].icon ? 40 : 20) + Math.sin(now / 180) * 5, 34, "#fff", false); }
 
     // 特效
     for (const b of beams) { b.life -= dt; const p = toScreen(b.x1, b.y1), q = toScreen(b.x2, b.y2); ctx.strokeStyle = b.color; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(...p); ctx.lineTo(...q); ctx.stroke(); }
-    for (const g of rings) { g.life -= dt; const [x, y] = toScreen(g.x, g.y); ctx.globalAlpha = Math.max(0, g.life / 0.7); circle(x, y, (g.r + (0.7 - g.life) * (g.big ? 140 : 70)) * s, null, g.color, 4); }
+    for (const g of rings) { g.life -= dt; const [x, y] = toScreen(g.x, g.y); ctx.globalAlpha = Math.max(0, g.life / 0.7); circle(x, y, (g.r + (0.7 - g.life) * 70) * s, null, g.color, 4); }
     for (const p of particles) { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; const [x, y] = toScreen(p.x, p.y); ctx.globalAlpha = Math.max(0, p.life / 0.7); circle(x, y, 2.6, p.color); }
     for (const f of floats) { f.life -= dt; const [x, y] = toScreen(f.x, f.y); ctx.globalAlpha = Math.max(0, Math.min(1, f.life * 1.6)); text(f.text, x, y - 26 - (1.2 - f.life) * 26, 15, f.color, true, true); }
     ctx.globalAlpha = 1;
@@ -1147,7 +1117,22 @@
     updateUI();
   }
   function setText(el, s) { if (el.textContent !== s) el.textContent = s; }
-  const skillBtns = [...document.querySelectorAll(".skill")];
+  // 建築說明：只列出這張地圖上有的
+  const label = t => TYPES[t].icon + TYPES[t].name;
+  const descOf = t => simple && t === "hq" ? "不會被攻下" : TYPES[t].desc;
+  const typesHere = () => ["hq", "factory", "fort", "tower", "crystal"].filter(t => nodes.some(n => n.type === t));
+  function buildLegend() {
+    $("legend").innerHTML = typesHere().filter(t => !simple || t !== "hq").map(t => `<span>${TYPES[t].icon} <b>${TYPES[t].name}</b> ${descOf(t)}</span>`).join("");
+    $("info-list").innerHTML = typesHere().map(t => `<div class="info-item"><span>${simple && t === "hq" ? ANIMALS[myId] : TYPES[t].icon}</span><div><b>${simple && t === "hq" ? "家" : TYPES[t].name}</b><br>${simple && t === "hq" ? "你的大本營，兵長得最快，不會被別人攻下。" : TYPES[t].full}</div></div>`).join("")
+      + `<div class="info-item"><span>⭕</span><div><b>一般據點</b><br>沒有特殊效果，兵會慢慢變多。</div></div>`;
+  }
+  let pausedByInfo = false;
+  function openInfo() {
+    if (!isRunning) return;
+    pausedByInfo = mode === "single" && !paused; if (pausedByInfo) setPaused(true);
+    $("info-overlay").classList.remove("hidden");
+  }
+  function closeInfo() { $("info-overlay").classList.add("hidden"); if (pausedByInfo) setPaused(false); pausedByInfo = false; }
   function updateUI() {
     if (simple) $("btn-help").disabled = !isRunning || !bestPlan();
     for (const p of players) {
@@ -1159,19 +1144,11 @@
     setText($("timer"), `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`);
     $("timer").classList.toggle("sudden", !simple && elapsed >= SUDDEN_AT);
 
-    skillBtns.forEach((b, k) => {
-      const cd = cds[myId] ? cds[myId][k] : SKILL_CD[k];
-      b.querySelector(".cd").style.transform = `scaleY(${Math.min(1, cd / SKILL_CD[k])})`;
-      b.disabled = cd > 0 || outSet.has(myId);
-      b.classList.toggle("armed", armed === k);
-      setText(b.querySelector("small"), cd > 0 ? Math.ceil(cd) + " 秒" : armed === k ? "點選目標" : ["轟炸敵方", "保護己方", "全軍加速"][k]);
-    });
     const up = $("btn-up"), n = selected.size === 1 ? nodes[[...selected][0]] : null;
     if (!n || n.owner !== myId) { up.disabled = true; setText(up.lastChild, selected.size > 1 ? "一次選一個" : "先點據點"); }
     else if (n.level >= MAX_LEVEL) { up.disabled = true; setText(up.lastChild, "已滿級"); }
     else { up.disabled = n.troops < UP_COST[n.level]; setText(up.lastChild, `花費 ${UP_COST[n.level]} 兵`); }
   }
-  function setArmed(k) { armed = k; if (k >= 0) { selected.clear(); toast(k === 0 ? "☄️ 點選要轟炸的據點" : "🛡️ 點選要保護的己方據點", 2500); } updateUI(); }
 
   // === 主迴圈 ===
   function advance(sec) { while (sec > 0 && isRunning) { const d = Math.min(sec, 0.05); simulate(d); sec -= d; } }
@@ -1217,11 +1194,6 @@
     if (!isRunning || drag || outSet.has(myId) || (e.pointerType === "mouse" && e.button !== 0)) return;
     pointer = toWorld(e.clientX, e.clientY);
     const hit = findNodeAt(pointer);
-    if (armed >= 0) {
-      if (hit && (armed === 1) === (hit.owner === myId)) act("skill", { k: armed, id: hit.id });
-      else toast("已取消施放", 900);
-      setArmed(-1); return;
-    }
     if (hit && hit.owner === myId) {
       drag = { pid: e.pointerId, startId: hit.id, wasSelected: selected.has(hit.id), moved: false, sx: e.clientX, sy: e.clientY };
       selected.add(hit.id); hoverId = -1; buzz(5);
@@ -1229,7 +1201,10 @@
     } else if (simple) { if (hit) autoSend(hit); selected.clear();
     } else if (hit && selected.size) {   // 點選模式：已選據點 → 點目標出兵
       act("send", { from: [...selected], to: hit.id, ratio }); selected.clear();
-    } else selected.clear();
+    } else {
+      selected.clear();
+      if (hit && TYPES[hit.type].icon) toast(`${label(hit.type)}：${descOf(hit.type)}`);
+    }
     updateUI();
   });
   window.addEventListener("pointermove", e => {
@@ -1251,6 +1226,7 @@
       selected.clear();
     } else if (simple) { selected.clear(); toast("這是你的據點！點綠色圈圈派兵", 1800);
     } else if (d.wasSelected) selected.delete(d.startId);
+    else if (TYPES[nodes[d.startId].type].icon) toast(`${label(nodes[d.startId].type)}：${descOf(nodes[d.startId].type)}`, 1600);
     updateUI();
   });
   window.addEventListener("pointercancel", e => { if (drag && e.pointerId === drag.pid) { drag = null; hoverId = -1; selected.clear(); } });
@@ -1262,17 +1238,13 @@
   function selectAll() {
     if (!isRunning) return;
     const mine = nodes.filter(n => n.owner === myId), all = mine.length && mine.every(n => selected.has(n.id));
-    armed = -1; selected.clear(); if (!all) mine.forEach(n => selected.add(n.id));
+    selected.clear(); if (!all) mine.forEach(n => selected.add(n.id));
     updateUI(); if (!all) toast("已全選，點目標即可集火", 1500);
-  }
-  function pressSkill(k) {
-    if (!isRunning || skillBtns[k].disabled) return;
-    if (k === 2) act("skill", { k: 2, id: -1 }); else setArmed(armed === k ? -1 : k);
   }
   document.querySelectorAll("[data-ratio]").forEach(b => b.onclick = () => setRatio(+b.dataset.ratio));
   $("btn-all").onclick = selectAll;
   $("btn-up").onclick = () => { if (isRunning && selected.size === 1) act("up", { id: [...selected][0] }); };
-  skillBtns.forEach((b, k) => b.onclick = () => pressSkill(k));
+  $("btn-info").onclick = openInfo; $("btn-info-close").onclick = closeInfo;
   document.addEventListener("click", unlockAudio);
   document.addEventListener("keydown", e => {
     if (!isRunning || simple || e.target.tagName === "INPUT" || e.ctrlKey || e.metaKey) return;
@@ -1280,8 +1252,7 @@
     if ("1234".includes(k)) setRatio([0.25, 0.5, 0.75, 1][k - 1]);
     else if (k === "a") selectAll();
     else if (k === "u") $("btn-up").click();
-    else if ("qwe".includes(k)) pressSkill("qwe".indexOf(k));
-    else if (k === "escape") { selected.clear(); setArmed(-1); }
+    else if (k === "escape") { selected.clear(); updateUI(); }
   });
 
   $("btn-help").onclick = () => { const p = isRunning && !paused && bestPlan(); if (p) autoSend(nodes[p.id]); };
